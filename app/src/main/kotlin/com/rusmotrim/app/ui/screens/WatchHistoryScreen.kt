@@ -59,6 +59,7 @@ import com.rusmotrim.app.data.model.LocalDownloadRecord
 import com.rusmotrim.app.data.model.WatchProgressRecord
 import com.rusmotrim.app.ui.components.DownloadActionChip
 import com.rusmotrim.app.ui.components.SmotrimAsyncImage
+import com.rusmotrim.app.ui.theme.LocalIsTvInterface
 import com.rusmotrim.app.ui.theme.SmotrimArchiveGreen
 import com.rusmotrim.app.ui.theme.SmotrimCardBorder
 import com.rusmotrim.app.ui.theme.SmotrimCyan
@@ -354,201 +355,214 @@ fun WatchHistoryScreen(
         watchHistory.count { it.updatedAtMs < olderThan3MonthsCutoff }
     }
 
+    val isTv = LocalIsTvInterface.current
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isCompactPhone = maxWidth < 600.dp
-        val pad = if (isCompactPhone) 12.dp else 18.dp
+        val isCompactTvRow = (isTv && maxWidth >= 700.dp) || (maxWidth >= 720.dp && maxHeight < 660.dp)
+        val pad = if (isCompactPhone) 12.dp else 16.dp
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = pad, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
+            contentPadding = PaddingValues(
+                start = pad,
+                end = pad,
+                top = 8.dp,
+                bottom = 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (isCompactTvRow) 8.dp else 10.dp),
         ) {
             // 1. Search bar inside Watch History + Cleanup Menu Button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TvSafeSearchField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    onSubmit = {},
-                    placeholder = "Поиск по вашей истории просмотра…",
-                    modifier = Modifier.weight(1f),
-                )
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(
-                        onClick = { searchQuery = "" },
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    ) {
-                        Icon(Icons.Filled.Clear, contentDescription = "Сбросить")
+            item(key = "history_search_bar") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TvSafeSearchField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        onSubmit = {},
+                        placeholder = "Поиск по вашей истории просмотра…",
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                        ) {
+                            Icon(Icons.Filled.Clear, contentDescription = "Сбросить")
+                        }
                     }
-                }
-                if (watchHistory.isNotEmpty()) {
-                    OutlinedButton(
-                        onClick = { showCleanupDialog = true },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp)),
-                    ) {
-                        Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
-                        if (!isCompactPhone) {
-                            Spacer(Modifier.width(6.dp))
-                            Text("Очистка…", fontSize = 12.5.sp)
+                    if (watchHistory.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = { showCleanupDialog = true },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp)),
+                        ) {
+                            Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                            if (!isCompactPhone) {
+                                Spacer(Modifier.width(6.dp))
+                                Text("Очистка…", fontSize = 12.5.sp)
+                            }
                         }
                     }
                 }
             }
 
-            // 2. Time Period Chips (Всё время • Сегодня • На этой неделе • В этом месяце • В прошлом месяце • Архив...)
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(periodChips, key = { it.first.key }) { (chip, count) ->
-                    FilterChip(
-                        selected = activePeriod.key == chip.key,
-                        onClick = { selectedPeriodKey = chip.key },
-                        label = {
-                            Text(
-                                text = "$count".let { "${chip.labelRu} ($it)" },
-                                fontSize = 12.sp,
-                            )
-                        },
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    )
+            // 2. Time Period Chips
+            item(key = "history_period_chips") {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(periodChips, key = { it.first.key }) { (chip, count) ->
+                        FilterChip(
+                            selected = activePeriod.key == chip.key,
+                            onClick = { selectedPeriodKey = chip.key },
+                            label = {
+                                Text(
+                                    text = "${chip.labelRu} ($count)",
+                                    fontSize = 12.sp,
+                                )
+                            },
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                        )
+                    }
                 }
             }
 
-            // 3. Status & Type Filter Chips (Все • Не досмотрено • Досмотрено ✓ • Видео • Аудио / Радио)
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(WatchHistoryStatusFilter.entries, key = { it.name }) { st ->
-                    FilterChip(
-                        selected = statusFilter == st,
-                        onClick = { statusFilter = st },
-                        label = { Text(st.titleRu, fontSize = 12.sp) },
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    )
+            // 3. Status & Type Filter Chips
+            item(key = "history_status_chips") {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(WatchHistoryStatusFilter.entries, key = { it.name }) { st ->
+                        FilterChip(
+                            selected = statusFilter == st,
+                            onClick = { statusFilter = st },
+                            label = { Text(st.titleRu, fontSize = 12.sp) },
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                        )
+                    }
                 }
             }
 
             // 4. Monthly / Period Summary Journal Card (Variant 2Б)
             if (filteredRecords.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF122136),
-                    border = BorderStroke(1.dp, SmotrimCardBorder),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    FlowRow(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                item(key = "history_summary_card") {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF122136),
+                        border = BorderStroke(1.dp, SmotrimCardBorder),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            text = "${activePeriod.labelRu}: ${summaryStats.totalCount} вып. • ${summaryStats.formattedTotalTimeRu}",
-                            fontWeight = FontWeight.Bold,
-                            color = SmotrimCyan,
-                            fontSize = 13.sp,
-                        )
-                        val details = buildList {
-                            if (summaryStats.videoCount > 0) add("Видео: ${summaryStats.videoCount}")
-                            if (summaryStats.audioCount > 0) add("Аудио: ${summaryStats.audioCount}")
-                            if (summaryStats.inProgressCount > 0) add("В процессе: ${summaryStats.inProgressCount}")
-                            if (summaryStats.completedCount > 0) add("Досмотрено: ${summaryStats.completedCount}")
-                        }.joinToString("  •  ")
-                        if (details.isNotBlank()) {
+                        FlowRow(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             Text(
-                                text = details,
-                                color = Color(0xFFAAB9D1),
-                                fontSize = 12.sp,
+                                text = "${activePeriod.labelRu}: ${summaryStats.totalCount} вып. • ${summaryStats.formattedTotalTimeRu}",
+                                fontWeight = FontWeight.Bold,
+                                color = SmotrimCyan,
+                                fontSize = 13.sp,
                             )
+                            val details = buildList {
+                                if (summaryStats.videoCount > 0) add("Видео: ${summaryStats.videoCount}")
+                                if (summaryStats.audioCount > 0) add("Аудио: ${summaryStats.audioCount}")
+                                if (summaryStats.inProgressCount > 0) add("В процессе: ${summaryStats.inProgressCount}")
+                                if (summaryStats.completedCount > 0) add("Досмотрено: ${summaryStats.completedCount}")
+                            }.joinToString("  •  ")
+                            if (details.isNotBlank()) {
+                                Text(
+                                    text = details,
+                                    color = Color(0xFFAAB9D1),
+                                    fontSize = 12.sp,
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // 5. Chronological List with Period Headers
+            // 5. Chronological List with Period Headers inside unified LazyColumn
             if (watchHistory.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "История просмотра пока пуста.\nЗапустите любой фильм, серию, передачу или аудиовыпуск — позиция сохранится автоматически.",
-                        color = Color(0xFF8EA0BC),
-                        fontSize = 13.5.sp,
-                    )
+                item(key = "history_empty_all") {
+                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "История просмотра пока пуста.\nЗапустите любой фильм, серию, передачу или аудиовыпуск — позиция сохранится автоматически.",
+                            color = Color(0xFF8EA0BC),
+                            fontSize = 13.5.sp,
+                        )
+                    }
                 }
             } else if (filteredRecords.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "За выбранный период «${activePeriod.labelRu}» записей не найдено",
-                            color = Color(0xFF8EA0BC),
-                        )
-                        if (activePeriod != WatchHistoryPeriodChip.AllTime || statusFilter != WatchHistoryStatusFilter.ALL || searchQuery.isNotBlank()) {
-                            OutlinedButton(
-                                onClick = {
-                                    selectedPeriodKey = WatchHistoryPeriodChip.AllTime.key
-                                    statusFilter = WatchHistoryStatusFilter.ALL
-                                    searchQuery = ""
-                                },
-                            ) {
-                                Text("Показать всю историю")
+                item(key = "history_empty_period") {
+                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "За выбранный период «${activePeriod.labelRu}» записей не найдено",
+                                color = Color(0xFF8EA0BC),
+                            )
+                            if (activePeriod != WatchHistoryPeriodChip.AllTime || statusFilter != WatchHistoryStatusFilter.ALL || searchQuery.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        selectedPeriodKey = WatchHistoryPeriodChip.AllTime.key
+                                        statusFilter = WatchHistoryStatusFilter.ALL
+                                        searchQuery = ""
+                                    },
+                                ) {
+                                    Text("Показать всю историю")
+                                }
                             }
                         }
                     }
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    groupedSections.forEach { (sectionTitle, itemsInSection) ->
-                        item(key = "hdr_$sectionTitle") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 6.dp, bottom = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = sectionTitle,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.5.sp,
-                                    color = SmotrimGold,
-                                )
-                                Text(
-                                    text = "(${itemsInSection.size})",
-                                    fontSize = 12.5.sp,
-                                    color = Color(0xFF8EA0BC),
-                                )
-                            }
-                        }
-
-                        items(itemsInSection, key = { it.workId }) { rec ->
-                            val dateStamp = remember(rec.updatedAtMs, today) {
-                                WatchHistoryTimeGrouping.formatWatchedAtStamp(rec.updatedAtMs, today, zoneId)
-                            }
-                            WatchHistoryItemCard(
-                                record = rec,
-                                watchedAtStamp = dateStamp,
-                                downloadRecord = downloadsByWorkId[rec.workId],
-                                isCompactPhone = isCompactPhone,
-                                imageLoader = imageLoader,
-                                onResume = { onResume(rec) },
-                                onPlayFromStart = { onPlayFromStart(rec) },
-                                onOpenBrand = rec.brandId?.takeIf { it > 0 }?.let { bid ->
-                                    { onOpenBrand(bid, rec.subtitle.ifBlank { rec.title }, rec.posterUrl) }
-                                },
-                                onDownload = { onDownloadItem(rec) },
-                                onMarkCompleted = { onMarkCompleted(rec) },
-                                onDelete = { onDeleteItem(rec.workId) },
+                groupedSections.forEach { (sectionTitle, itemsInSection) ->
+                    item(key = "hdr_$sectionTitle") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = sectionTitle,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = SmotrimGold,
+                            )
+                            Text(
+                                text = "(${itemsInSection.size})",
+                                fontSize = 12.5.sp,
+                                color = Color(0xFF8EA0BC),
                             )
                         }
+                    }
+
+                    items(itemsInSection, key = { it.workId }) { rec ->
+                        val dateStamp = remember(rec.updatedAtMs, today) {
+                            WatchHistoryTimeGrouping.formatWatchedAtStamp(rec.updatedAtMs, today, zoneId)
+                        }
+                        WatchHistoryItemCard(
+                            record = rec,
+                            watchedAtStamp = dateStamp,
+                            downloadRecord = downloadsByWorkId[rec.workId],
+                            isCompactPhone = isCompactPhone,
+                            isCompactTvRow = isCompactTvRow,
+                            imageLoader = imageLoader,
+                            onResume = { onResume(rec) },
+                            onPlayFromStart = { onPlayFromStart(rec) },
+                            onOpenBrand = rec.brandId?.takeIf { it > 0 }?.let { bid ->
+                                { onOpenBrand(bid, rec.subtitle.ifBlank { rec.title }, rec.posterUrl) }
+                            },
+                            onDownload = { onDownloadItem(rec) },
+                            onMarkCompleted = { onMarkCompleted(rec) },
+                            onDelete = { onDeleteItem(rec.workId) },
+                        )
                     }
                 }
             }
@@ -625,6 +639,7 @@ private fun WatchHistoryItemCard(
     watchedAtStamp: String,
     downloadRecord: LocalDownloadRecord?,
     isCompactPhone: Boolean,
+    isCompactTvRow: Boolean,
     imageLoader: ImageLoader,
     onResume: () -> Unit,
     onPlayFromStart: () -> Unit,
@@ -657,14 +672,23 @@ private fun WatchHistoryItemCard(
         color = SmotrimSurfaceDark,
         border = BorderStroke(1.dp, if (record.isCompleted) Color(0xFF284737) else SmotrimCardBorder),
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier.padding(if (isCompactTvRow) 8.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isCompactTvRow) 6.dp else 8.dp),
+        ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
-                        .width(if (isCompactPhone) 118.dp else 160.dp)
+                        .width(
+                            when {
+                                isCompactPhone -> 118.dp
+                                isCompactTvRow -> 132.dp
+                                else -> 160.dp
+                            },
+                        )
                         .aspectRatio(16f / 9f)
                         .clip(RoundedCornerShape(8.dp)),
                 ) {

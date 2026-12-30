@@ -41,6 +41,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -104,14 +106,14 @@ fun TvLampaTopBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(Color(0xFF0E1524))
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (!alwaysOpenSidebar) {
             IconButton(
                 onClick = onToggleSidebar,
-                modifier = Modifier.tvFocusHighlight(CircleShape),
+                modifier = Modifier.size(38.dp).tvFocusHighlight(CircleShape),
             ) {
                 Icon(Icons.Outlined.Menu, contentDescription = "Меню", tint = SmotrimCyan)
             }
@@ -120,13 +122,13 @@ fun TvLampaTopBar(
             text = "RuSmotrim",
             color = SmotrimCyan,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 19.sp,
+            fontSize = 17.5.sp,
         )
         Text(
             text = "• ${currentSection.titleRu}",
             color = Color.White,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 16.sp,
+            fontSize = 15.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -153,7 +155,7 @@ fun TvLampaTopBar(
             onClick = onOpenPlaybackTargets,
         )
 
-        IconButton(onClick = onOpenSearch, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+        IconButton(onClick = onOpenSearch, modifier = Modifier.size(38.dp).tvFocusHighlight(CircleShape)) {
             Icon(Icons.Outlined.Search, contentDescription = "Поиск")
         }
 
@@ -167,7 +169,7 @@ fun TvLampaTopBar(
                 border = BorderStroke(1.dp, SmotrimCardBorder),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
@@ -177,7 +179,7 @@ fun TvLampaTopBar(
             }
         }
 
-        IconButton(onClick = onOpenSettings, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+        IconButton(onClick = onOpenSettings, modifier = Modifier.size(38.dp).tvFocusHighlight(CircleShape)) {
             Icon(Icons.Outlined.Settings, contentDescription = "Настройки")
         }
 
@@ -199,20 +201,29 @@ fun TvLampaSidebar(
 ) {
     if (!isOpen && !alwaysOpen) return
 
+    val selectedFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(isOpen) {
+        if (isOpen && !alwaysOpen) {
+            delay(40L)
+            runCatching { selectedFocusRequester.requestFocus() }
+        }
+    }
+
     Column(
         modifier = Modifier
-            .width(216.dp)
+            .width(210.dp)
             .fillMaxHeight()
             .background(Color(0xFF0F1727))
             .verticalScroll(rememberScrollState())
-            .padding(vertical = 10.dp, horizontal = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(vertical = 8.dp, horizontal = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         TvLampaSection.entries.forEach { sec ->
             val selected = sec == currentSection
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (selected) Modifier.focusRequester(selectedFocusRequester) else Modifier)
                     .tvFocusHighlight(RoundedCornerShape(10.dp))
                     .clickable { onSelectSection(sec) },
                 shape = RoundedCornerShape(10.dp),
@@ -220,7 +231,7 @@ fun TvLampaSidebar(
                 border = if (selected) BorderStroke(1.dp, SmotrimCyan) else null,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {

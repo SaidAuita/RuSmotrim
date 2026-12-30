@@ -63,6 +63,7 @@ import com.rusmotrim.app.ui.components.SmotrimBrandCardView
 import com.rusmotrim.app.ui.components.SmotrimEpisodeRowCard
 import com.rusmotrim.app.ui.components.SmotrimPersonChipCard
 import com.rusmotrim.app.ui.components.SmotrimPlotRowCard
+import com.rusmotrim.app.ui.theme.LocalIsTvInterface
 import com.rusmotrim.app.ui.theme.SmotrimCardBorder
 import com.rusmotrim.app.ui.theme.SmotrimCyan
 import com.rusmotrim.app.ui.theme.SmotrimGold
@@ -125,383 +126,393 @@ fun GlobalSearchScreen(
         )
     }
 
+    val isTv = LocalIsTvInterface.current
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isCompactPhone = maxWidth < 600.dp
-        val pad = if (isCompactPhone) 12.dp else 18.dp
+        val isCompactTvViewport = isTv || (maxWidth >= 720.dp && maxHeight < 660.dp)
+        val pad = if (isCompactPhone) 12.dp else 16.dp
+        val sec = state.sectionFilter
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = pad, vertical = 10.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
+            contentPadding = PaddingValues(
+                start = pad,
+                end = pad,
+                top = 8.dp,
+                bottom = 24.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Search Input Bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TvSafeSearchField(
-                    value = state.query,
-                    onValueChange = onQueryChange,
-                    onSubmit = { onSubmitSearch(null) },
-                    placeholder = "Фильмы, сериалы, передачи, выпуски, персоны, подкасты…",
-                    focusRequester = searchFocusRequester,
-                    modifier = Modifier.weight(1f),
-                )
-                if (state.query.isNotEmpty()) {
-                    IconButton(
-                        onClick = { onQueryChange("") },
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    ) {
-                        Icon(Icons.Filled.Clear, contentDescription = "Очистить")
-                    }
-                }
-                Button(
-                    onClick = { onSubmitSearch(null) },
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp)),
+            // Search Input Bar (scrolls naturally inside unified LazyColumn on 540dp 1080p TV)
+            item(key = "search_input_bar") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                    if (!isCompactPhone) {
-                        Spacer(Modifier.width(6.dp))
-                        Text("Найти")
+                    TvSafeSearchField(
+                        value = state.query,
+                        onValueChange = onQueryChange,
+                        onSubmit = { onSubmitSearch(null) },
+                        placeholder = "Фильмы, сериалы, передачи, выпуски, персоны, подкасты…",
+                        focusRequester = searchFocusRequester,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.query.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onQueryChange("") },
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                        ) {
+                            Icon(Icons.Filled.Clear, contentDescription = "Очистить")
+                        }
+                    }
+                    Button(
+                        onClick = { onSubmitSearch(null) },
+                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp)),
+                    ) {
+                        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        if (!isCompactPhone) {
+                            Spacer(Modifier.width(6.dp))
+                            Text("Найти")
+                        }
                     }
                 }
             }
 
-            // Channel & Section Filter Chips
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val channelFilters = listOf(
-                    null to "Вся платформа",
-                    SmotrimPlatformRepository.KULTURA_CHANNEL_ID to "Россия К",
-                    SmotrimPlatformRepository.ROSSIYA_1_CHANNEL_ID to "Россия 1",
-                    SmotrimPlatformRepository.ROSSIYA_24_CHANNEL_ID to "Россия 24",
-                )
-                items(channelFilters, key = { "ch_${it.first ?: 0}" }) { (cid, label) ->
-                    FilterChip(
-                        selected = state.channelIdFilter == cid,
-                        onClick = { onSelectChannelFilter(cid) },
-                        label = { Text(label, fontSize = 12.sp) },
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+            // Channel Filter Chips
+            item(key = "search_channel_chips") {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val channelFilters = listOf(
+                        null to "Вся платформа",
+                        SmotrimPlatformRepository.KULTURA_CHANNEL_ID to "Россия К",
+                        SmotrimPlatformRepository.ROSSIYA_1_CHANNEL_ID to "Россия 1",
+                        SmotrimPlatformRepository.ROSSIYA_24_CHANNEL_ID to "Россия 24",
                     )
+                    items(channelFilters, key = { "ch_${it.first ?: 0}" }) { (cid, label) ->
+                        FilterChip(
+                            selected = state.channelIdFilter == cid,
+                            onClick = { onSelectChannelFilter(cid) },
+                            label = { Text(label, fontSize = 12.sp) },
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                        )
+                    }
+                    if (hideRegionalContent) {
+                        item(key = "regional_hidden_badge") {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF15263B),
+                                border = BorderStroke(1.dp, SmotrimCardBorder),
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = "Без регионов ГТРК",
+                                    color = Color(0xFF8FB8E8),
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
+                    }
                 }
-                if (hideRegionalContent) {
-                    item(key = "regional_hidden_badge") {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFF15263B),
-                            border = BorderStroke(1.dp, SmotrimCardBorder),
-                            modifier = Modifier.padding(vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = "Без регионов ГТРК",
-                                color = Color(0xFF8FB8E8),
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            }
+
+            // Section Filter Chips
+            if (filtered != null) {
+                item(key = "search_section_chips") {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val sectionsWithCounts = listOf(
+                            SmotrimSearchSectionFilter.ALL to filtered.totalCount,
+                            SmotrimSearchSectionFilter.MOVIES_SERIES to filtered.moviesAndSeries.size,
+                            SmotrimSearchSectionFilter.PROGRAMS to filtered.programs.size,
+                            SmotrimSearchSectionFilter.EPISODES to filtered.episodes.size,
+                            SmotrimSearchSectionFilter.PLOTS to filtered.plots.size,
+                            SmotrimSearchSectionFilter.AUDIO to filtered.audioBrands.size,
+                            SmotrimSearchSectionFilter.PERSONS to filtered.persons.size,
+                            SmotrimSearchSectionFilter.CHANNELS to filtered.channels.size,
+                        ).filter { it.first == SmotrimSearchSectionFilter.ALL || it.second > 0 }
+
+                        items(sectionsWithCounts, key = { it.first.name }) { (sFilter, count) ->
+                            FilterChip(
+                                selected = state.sectionFilter == sFilter,
+                                onClick = { onSelectSection(sFilter) },
+                                label = { Text("${sFilter.titleRu} ($count)", fontSize = 12.sp) },
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
                             )
                         }
                     }
                 }
             }
 
-            if (filtered != null) {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val sectionsWithCounts = listOf(
-                        SmotrimSearchSectionFilter.ALL to filtered.totalCount,
-                        SmotrimSearchSectionFilter.MOVIES_SERIES to filtered.moviesAndSeries.size,
-                        SmotrimSearchSectionFilter.PROGRAMS to filtered.programs.size,
-                        SmotrimSearchSectionFilter.EPISODES to filtered.episodes.size,
-                        SmotrimSearchSectionFilter.PLOTS to filtered.plots.size,
-                        SmotrimSearchSectionFilter.AUDIO to filtered.audioBrands.size,
-                        SmotrimSearchSectionFilter.PERSONS to filtered.persons.size,
-                        SmotrimSearchSectionFilter.CHANNELS to filtered.channels.size,
-                    ).filter { it.first == SmotrimSearchSectionFilter.ALL || it.second > 0 }
-
-                    items(sectionsWithCounts, key = { it.first.name }) { (sec, count) ->
-                        FilterChip(
-                            selected = state.sectionFilter == sec,
-                            onClick = { onSelectSection(sec) },
-                            label = { Text("${sec.titleRu} ($count)", fontSize = 12.sp) },
-                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                        )
-                    }
-                }
-            }
-
-            // Body
+            // Body items inside unified LazyColumn
             when {
                 state.isLoading -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = SmotrimCyan)
+                    item(key = "search_loading") {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = SmotrimCyan)
+                        }
                     }
                 }
                 state.errorMessage.isNotBlank() -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(state.errorMessage, color = Color(0xFFFF8A80))
-                            Button(onClick = { onSubmitSearch(null) }) { Text("Повторить") }
+                    item(key = "search_error") {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(state.errorMessage, color = Color(0xFFFF8A80))
+                                Button(onClick = { onSubmitSearch(null) }) { Text("Повторить") }
+                            }
                         }
                     }
                 }
                 filtered == null -> {
-                    // Empty query discovery screen: Recent queries + Popular platform queries
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        if (recentQueries.isNotEmpty()) {
-                            item(key = "recent_header") {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text("Недавние запросы", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                        TextButton(onClick = onClearRecentQueries) {
-                                            Text("Очистить", fontSize = 12.sp)
-                                        }
-                                    }
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        recentQueries.forEach { rq ->
-                                            AssistChip(
-                                                onClick = { onSubmitSearch(rq) },
-                                                leadingIcon = { Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                                label = { Text(rq) },
-                                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                                            )
-                                        }
+                    if (recentQueries.isNotEmpty()) {
+                        item(key = "recent_header") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("Недавние запросы", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    TextButton(onClick = onClearRecentQueries) {
+                                        Text("Очистить", fontSize = 12.sp)
                                     }
                                 }
-                            }
-                        }
-                        item(key = "popular_queries") {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Быстрый поиск по «Смотрим»", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    QUICK_DISCOVERY_QUERIES.forEach { q ->
+                                    recentQueries.forEach { rq ->
                                         AssistChip(
-                                            onClick = { onSubmitSearch(q) },
-                                            label = { Text(q) },
+                                            onClick = { onSubmitSearch(rq) },
+                                            leadingIcon = { Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                                            label = { Text(rq) },
                                             modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+                    item(key = "popular_queries") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Быстрый поиск по «Смотрим»", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                QUICK_DISCOVERY_QUERIES.forEach { q ->
+                                    AssistChip(
+                                        onClick = { onSubmitSearch(q) },
+                                        label = { Text(q) },
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                    )
                                 }
                             }
                         }
                     }
                 }
                 filtered.totalCount == 0 -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "По запросу «${state.query}» ничего не найдено",
-                            color = Color(0xFF9EB1CE),
-                        )
+                    item(key = "search_empty") {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "По запросу «${state.query}» ничего не найдено",
+                                color = Color(0xFF9EB1CE),
+                            )
+                        }
                     }
                 }
                 else -> {
-                    val sec = state.sectionFilter
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
-                        contentPadding = PaddingValues(bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        if (filtered.suggestedTags.isNotEmpty() && sec == SmotrimSearchSectionFilter.ALL) {
-                            item(key = "suggested_tags") {
-                                LazyRow(
-                                    modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    items(filtered.suggestedTags, key = { it.title }) { tag ->
-                                        AssistChip(
-                                            onClick = { onSubmitSearch(tag.title) },
-                                            label = { Text(tag.title, fontSize = 12.sp) },
-                                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                                        )
-                                    }
+                    if (filtered.suggestedTags.isNotEmpty() && sec == SmotrimSearchSectionFilter.ALL) {
+                        item(key = "suggested_tags") {
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(filtered.suggestedTags, key = { it.title }) { tag ->
+                                    AssistChip(
+                                        onClick = { onSubmitSearch(tag.title) },
+                                        label = { Text(tag.title, fontSize = 12.sp) },
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                    )
                                 }
                             }
                         }
+                    }
 
-                        // 1. Channels
-                        if ((sec == SmotrimSearchSectionFilter.ALL || sec == SmotrimSearchSectionFilter.CHANNELS) &&
-                            filtered.channels.isNotEmpty()
-                        ) {
-                            item(key = "sec_channels") {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SectionHeader("ТВ и радиоканалы", filtered.channels.size)
-                                    LazyRow(
-                                        modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        items(filtered.channels, key = { "ch_${it.channelId}" }) { ch ->
-                                            Surface(
-                                                modifier = Modifier
-                                                    .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                                    .clickable { onOpenChannel(ch) },
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = SmotrimSurfaceDark,
-                                                border = BorderStroke(1.dp, SmotrimCardBorder),
+                    // 1. Channels
+                    if ((sec == SmotrimSearchSectionFilter.ALL || sec == SmotrimSearchSectionFilter.CHANNELS) &&
+                        filtered.channels.isNotEmpty()
+                    ) {
+                        item(key = "sec_channels") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SectionHeader("ТВ и радиоканалы", filtered.channels.size)
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(filtered.channels, key = { "ch_${it.channelId}" }) { ch ->
+                                        Surface(
+                                            modifier = Modifier
+                                                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                                .clickable { onOpenChannel(ch) },
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = SmotrimSurfaceDark,
+                                            border = BorderStroke(1.dp, SmotrimCardBorder),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (ch.isRadio) Icons.Filled.Radio else Icons.Filled.LiveTv,
-                                                        contentDescription = null,
-                                                        tint = if (ch.isRadio) SmotrimGold else SmotrimCyan,
-                                                    )
-                                                    Text(ch.title, fontWeight = FontWeight.Bold)
-                                                }
+                                                Icon(
+                                                    imageVector = if (ch.isRadio) Icons.Filled.Radio else Icons.Filled.LiveTv,
+                                                    contentDescription = null,
+                                                    tint = if (ch.isRadio) SmotrimGold else SmotrimCyan,
+                                                )
+                                                Text(ch.title, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+                    }
 
-                        // 2. Persons
-                        if ((sec == SmotrimSearchSectionFilter.ALL || sec == SmotrimSearchSectionFilter.PERSONS) &&
-                            filtered.persons.isNotEmpty()
-                        ) {
-                            item(key = "sec_persons") {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SectionHeader("Персоны", filtered.persons.size)
-                                    LazyRow(
-                                        modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        items(filtered.persons, key = { "per_${it.personId}" }) { per ->
-                                            SmotrimPersonChipCard(
-                                                person = per,
-                                                imageLoader = imageLoader,
-                                                onClick = { onOpenPerson(per) },
-                                            )
-                                        }
+                    // 2. Persons
+                    if ((sec == SmotrimSearchSectionFilter.ALL || sec == SmotrimSearchSectionFilter.PERSONS) &&
+                        filtered.persons.isNotEmpty()
+                    ) {
+                        item(key = "sec_persons") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SectionHeader("Персоны", filtered.persons.size)
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(filtered.persons, key = { "per_${it.personId}" }) { per ->
+                                        SmotrimPersonChipCard(
+                                            person = per,
+                                            imageLoader = imageLoader,
+                                            onClick = { onOpenPerson(per) },
+                                        )
                                     }
                                 }
                             }
                         }
+                    }
 
-                        // 3. Movies & Series
-                        if ((sec == SmotrimSearchSectionFilter.ALL || sec == SmotrimSearchSectionFilter.MOVIES_SERIES) &&
-                            filtered.moviesAndSeries.isNotEmpty()
-                        ) {
-                            item(key = "sec_movies") {
-                                BrandHorizontalOrGridSection(
-                                    title = "Фильмы, сериалы и спектакли",
-                                    brands = filtered.moviesAndSeries,
-                                    expandedGrid = sec == SmotrimSearchSectionFilter.MOVIES_SERIES,
-                                    isCompactPhone = isCompactPhone,
-                                    favoriteKeys = favoriteKeys,
-                                    imageLoader = imageLoader,
-                                    onOpenBrand = onOpenBrand,
-                                    onToggleFavorite = onToggleFavoriteBrand,
-                                )
-                            }
+                    // 3. Movies & Series
+                    if ((sec == SmotrimSearchSectionFilter.ALL || sec == SmotrimSearchSectionFilter.MOVIES_SERIES) &&
+                        filtered.moviesAndSeries.isNotEmpty()
+                    ) {
+                        item(key = "sec_movies") {
+                            BrandHorizontalOrGridSection(
+                                title = "Фильмы, сериалы и спектакли",
+                                brands = filtered.moviesAndSeries,
+                                expandedGrid = sec == SmotrimSearchSectionFilter.MOVIES_SERIES,
+                                isCompactPhone = isCompactPhone,
+                                isCompactTvViewport = isCompactTvViewport,
+                                favoriteKeys = favoriteKeys,
+                                imageLoader = imageLoader,
+                                onOpenBrand = onOpenBrand,
+                                onToggleFavorite = onToggleFavoriteBrand,
+                            )
                         }
+                    }
 
-                        // 4. TV Programs & Cycles
-                        if ((sec == SmotrimSearchSectionFilter.ALL || sec == SmotrimSearchSectionFilter.PROGRAMS) &&
-                            filtered.programs.isNotEmpty()
-                        ) {
-                            item(key = "sec_programs") {
-                                BrandHorizontalOrGridSection(
-                                    title = "Передачи и документальные циклы",
-                                    brands = filtered.programs,
-                                    expandedGrid = sec == SmotrimSearchSectionFilter.PROGRAMS,
-                                    isCompactPhone = isCompactPhone,
-                                    favoriteKeys = favoriteKeys,
-                                    imageLoader = imageLoader,
-                                    onOpenBrand = onOpenBrand,
-                                    onToggleFavorite = onToggleFavoriteBrand,
-                                )
-                            }
+                    // 4. TV Programs & Cycles
+                    if ((sec == SmotrimSearchSectionFilter.ALL || sec == SmotrimSearchSectionFilter.PROGRAMS) &&
+                        filtered.programs.isNotEmpty()
+                    ) {
+                        item(key = "sec_programs") {
+                            BrandHorizontalOrGridSection(
+                                title = "Передачи и документальные циклы",
+                                brands = filtered.programs,
+                                expandedGrid = sec == SmotrimSearchSectionFilter.PROGRAMS,
+                                isCompactPhone = isCompactPhone,
+                                isCompactTvViewport = isCompactTvViewport,
+                                favoriteKeys = favoriteKeys,
+                                imageLoader = imageLoader,
+                                onOpenBrand = onOpenBrand,
+                                onToggleFavorite = onToggleFavoriteBrand,
+                            )
                         }
+                    }
 
-                        // 5. Audio / Podcasts / Audiobooks
-                        if ((sec == SmotrimSearchSectionFilter.ALL || sec == SmotrimSearchSectionFilter.AUDIO) &&
-                            filtered.audioBrands.isNotEmpty()
-                        ) {
-                            item(key = "sec_audio") {
-                                BrandHorizontalOrGridSection(
-                                    title = "Аудиокниги, радиоспектакли и подкасты",
-                                    brands = filtered.audioBrands,
-                                    expandedGrid = sec == SmotrimSearchSectionFilter.AUDIO,
-                                    isCompactPhone = isCompactPhone,
-                                    favoriteKeys = favoriteKeys,
-                                    imageLoader = imageLoader,
-                                    onOpenBrand = onOpenBrand,
-                                    onToggleFavorite = onToggleFavoriteBrand,
-                                )
-                            }
+                    // 5. Audio / Podcasts / Audiobooks
+                    if ((sec == SmotrimSearchSectionFilter.ALL || sec == SmotrimSearchSectionFilter.AUDIO) &&
+                        filtered.audioBrands.isNotEmpty()
+                    ) {
+                        item(key = "sec_audio") {
+                            BrandHorizontalOrGridSection(
+                                title = "Аудиокниги, радиоспектакли и подкасты",
+                                brands = filtered.audioBrands,
+                                expandedGrid = sec == SmotrimSearchSectionFilter.AUDIO,
+                                isCompactPhone = isCompactPhone,
+                                isCompactTvViewport = isCompactTvViewport,
+                                favoriteKeys = favoriteKeys,
+                                imageLoader = imageLoader,
+                                onOpenBrand = onOpenBrand,
+                                onToggleFavorite = onToggleFavoriteBrand,
+                            )
                         }
+                    }
 
-                        // 6. Episodes
-                        if ((sec == SmotrimSearchSectionFilter.ALL || sec == SmotrimSearchSectionFilter.EPISODES) &&
-                            filtered.episodes.isNotEmpty()
-                        ) {
-                            item(key = "sec_episodes_hdr") {
-                                SectionHeader("Выпуски и серии", filtered.episodes.size)
-                            }
-                            items(filtered.episodes, key = { "ep_${it.episodeId}" }) { ep ->
-                                val wId = ep.watchWorkId
-                                SmotrimEpisodeRowCard(
-                                    episode = ep,
-                                    imageLoader = imageLoader,
-                                    watchProgress = wId?.let(watchHistoryById::get),
-                                    downloadRecord = wId?.let(downloadsByWorkId::get),
-                                    isInWatchlist = wId != null && wId in watchlistIds,
-                                    onPlay = { onPlayEpisode(ep) },
-                                    onDownload = { onDownloadEpisode(ep) },
-                                    onToggleWatchlist = { onToggleWatchlistEpisode(ep) },
-                                    onOpenBrand = ep.brandId?.let { bid ->
-                                        {
-                                            onOpenBrand(
-                                                SmotrimBrandCard(
-                                                    brandId = bid,
-                                                    title = ep.brandTitle.ifBlank { ep.title },
-                                                    imageUrl = ep.imageUrl,
-                                                ),
-                                            )
-                                        }
-                                    },
-                                    compactMobile = isCompactPhone,
-                                )
-                            }
+                    // 6. Episodes
+                    if ((sec == SmotrimSearchSectionFilter.ALL || sec == SmotrimSearchSectionFilter.EPISODES) &&
+                        filtered.episodes.isNotEmpty()
+                    ) {
+                        item(key = "sec_episodes_hdr") {
+                            SectionHeader("Выпуски и серии", filtered.episodes.size)
                         }
+                        items(filtered.episodes, key = { "ep_${it.episodeId}" }) { ep ->
+                            val wId = ep.watchWorkId
+                            SmotrimEpisodeRowCard(
+                                episode = ep,
+                                imageLoader = imageLoader,
+                                watchProgress = wId?.let(watchHistoryById::get),
+                                downloadRecord = wId?.let(downloadsByWorkId::get),
+                                isInWatchlist = wId != null && wId in watchlistIds,
+                                onPlay = { onPlayEpisode(ep) },
+                                onDownload = { onDownloadEpisode(ep) },
+                                onToggleWatchlist = { onToggleWatchlistEpisode(ep) },
+                                onOpenBrand = ep.brandId?.let { bid ->
+                                    {
+                                        onOpenBrand(
+                                            SmotrimBrandCard(
+                                                brandId = bid,
+                                                title = ep.brandTitle.ifBlank { ep.title },
+                                                imageUrl = ep.imageUrl,
+                                            ),
+                                        )
+                                    }
+                                },
+                                compactMobile = isCompactPhone,
+                            )
+                        }
+                    }
 
-                        // 7. News Plots
-                        if ((sec == SmotrimSearchSectionFilter.ALL || sec == SmotrimSearchSectionFilter.PLOTS) &&
-                            filtered.plots.isNotEmpty()
-                        ) {
-                            item(key = "sec_plots_hdr") {
-                                SectionHeader("Новостные сюжеты ВГТРК", filtered.plots.size)
-                            }
-                            items(filtered.plots, key = { "plot_${it.plotId}" }) { plot ->
-                                val wId = plot.vodPublicId?.let(::buildSmotrimVideoWorkId)
-                                SmotrimPlotRowCard(
-                                    plot = plot,
-                                    imageLoader = imageLoader,
-                                    downloadRecord = wId?.let(downloadsByWorkId::get),
-                                    onPlay = { onPlayPlot(plot) },
-                                    onDownload = { onDownloadPlot(plot) },
-                                )
-                            }
+                    // 7. News Plots
+                    if ((sec == SmotrimSearchSectionFilter.ALL || sec == SmotrimSearchSectionFilter.PLOTS) &&
+                        filtered.plots.isNotEmpty()
+                    ) {
+                        item(key = "sec_plots_hdr") {
+                            SectionHeader("Новостные сюжеты ВГТРК", filtered.plots.size)
+                        }
+                        items(filtered.plots, key = { "plot_${it.plotId}" }) { plot ->
+                            val wId = plot.vodPublicId?.let(::buildSmotrimVideoWorkId)
+                            SmotrimPlotRowCard(
+                                plot = plot,
+                                imageLoader = imageLoader,
+                                downloadRecord = wId?.let(downloadsByWorkId::get),
+                                onPlay = { onPlayPlot(plot) },
+                                onDownload = { onDownloadPlot(plot) },
+                            )
                         }
                     }
                 }
@@ -527,6 +538,7 @@ private fun BrandHorizontalOrGridSection(
     brands: List<SmotrimBrandCard>,
     expandedGrid: Boolean,
     isCompactPhone: Boolean,
+    isCompactTvViewport: Boolean,
     favoriteKeys: Set<String>,
     imageLoader: ImageLoader,
     onOpenBrand: (SmotrimBrandCard) -> Unit,
@@ -535,7 +547,11 @@ private fun BrandHorizontalOrGridSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionHeader(title, brands.size)
         if (!expandedGrid) {
-            val cardWidth = if (isCompactPhone) 205.dp else 240.dp
+            val cardWidth = when {
+                isCompactPhone -> 205.dp
+                isCompactTvViewport -> 214.dp
+                else -> 240.dp
+            }
             LazyRow(
                 modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

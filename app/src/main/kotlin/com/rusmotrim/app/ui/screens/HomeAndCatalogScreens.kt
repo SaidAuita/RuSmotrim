@@ -60,6 +60,7 @@ import com.rusmotrim.app.ui.CatalogUiState
 import com.rusmotrim.app.ui.HomeUiState
 import com.rusmotrim.app.ui.components.SmotrimAsyncImage
 import com.rusmotrim.app.ui.components.SmotrimBrandCardView
+import com.rusmotrim.app.ui.theme.LocalIsTvInterface
 import com.rusmotrim.app.ui.theme.SmotrimCardBorder
 import com.rusmotrim.app.ui.theme.SmotrimCyan
 import com.rusmotrim.app.ui.theme.SmotrimGold
@@ -82,14 +83,23 @@ fun HomeShowcaseScreen(
     onOpenCategoryInCatalog: (SmotrimBrandCategory) -> Unit,
     onResumeHistory: (WatchProgressRecord) -> Unit,
 ) {
+    val isTv = LocalIsTvInterface.current
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isCompactPhone = maxWidth < 600.dp
-        val cardWidth = if (isCompactPhone) 210.dp else 252.dp
+        val isCompactTvViewport = isTv || (maxWidth >= 720.dp && maxHeight < 660.dp)
+        val cardWidth = when {
+            isCompactPhone -> 210.dp
+            isCompactTvViewport -> 214.dp
+            else -> 252.dp
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
-            contentPadding = PaddingValues(horizontal = if (isCompactPhone) 12.dp else 18.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(
+                horizontal = if (isCompactPhone) 12.dp else 16.dp,
+                vertical = if (isCompactTvViewport) 8.dp else 12.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (isCompactTvViewport) 14.dp else 18.dp),
         ) {
             // Hero Quick Bar: Search across all Smotrim + Quick Live Channels
             item(key = "hero_quick_bar") {
@@ -317,91 +327,97 @@ fun CatalogRubricsScreen(
         val isCompactPhone = maxWidth < 600.dp
         val gridCols = when {
             maxWidth < 600.dp -> 2
-            maxWidth < 960.dp -> 3
+            maxWidth < 900.dp -> 3
             else -> 4
         }
-        val pad = if (isCompactPhone) 12.dp else 18.dp
+        val pad = if (isCompactPhone) 12.dp else 16.dp
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = pad, vertical = 10.dp),
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(gridCols),
+            modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
+            contentPadding = PaddingValues(
+                start = pad,
+                end = pad,
+                top = 8.dp,
+                bottom = 24.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(SmotrimBrandCategory.entries, key = { it.name }) { cat ->
-                    FilterChip(
-                        selected = state.selectedCategory == cat,
-                        onClick = { onSelectCategory(cat) },
-                        label = { Text(cat.shortRu, fontSize = 12.5.sp) },
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    )
+            item(key = "catalog_rubric_chips", span = { GridItemSpan(maxLineSpan) }) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(SmotrimBrandCategory.entries, key = { it.name }) { cat ->
+                        FilterChip(
+                            selected = state.selectedCategory == cat,
+                            onClick = { onSelectCategory(cat) },
+                            label = { Text(cat.shortRu, fontSize = 12.5.sp) },
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                        )
+                    }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = state.selectedCategory.titleRu,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                )
-                if (state.totalCount > 0) {
+            item(key = "catalog_rubric_header", span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = "Проектов: ${state.totalCount}",
-                        fontSize = 12.sp,
-                        color = Color(0xFF8EA0BC),
+                        text = state.selectedCategory.titleRu,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
                     )
+                    if (state.totalCount > 0) {
+                        Text(
+                            text = "Проектов: ${state.totalCount}",
+                            fontSize = 12.sp,
+                            color = Color(0xFF8EA0BC),
+                        )
+                    }
                 }
             }
 
             when {
                 state.isLoading && state.brands.isEmpty() -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = SmotrimCyan)
+                    item(key = "catalog_loading", span = { GridItemSpan(maxLineSpan) }) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = SmotrimCyan)
+                        }
                     }
                 }
                 state.errorMessage.isNotBlank() && state.brands.isEmpty() -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(state.errorMessage, color = Color(0xFFFF8A80))
-                            OutlinedButton(onClick = { onSelectCategory(state.selectedCategory) }) {
-                                Text("Повторить")
+                    item(key = "catalog_error", span = { GridItemSpan(maxLineSpan) }) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp), contentAlignment = Alignment.Center) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(state.errorMessage, color = Color(0xFFFF8A80))
+                                OutlinedButton(onClick = { onSelectCategory(state.selectedCategory) }) {
+                                    Text("Повторить")
+                                }
                             }
                         }
                     }
                 }
                 else -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(gridCols),
-                        modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
-                        contentPadding = PaddingValues(bottom = 24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        itemsIndexed(state.brands, key = { _, b -> b.brandId }) { idx, brand ->
-                            if (idx >= state.brands.size - 8 && state.hasMorePages && !state.isLoadingMore) {
-                                LaunchedEffect(state.brands.size) { onLoadMore() }
-                            }
-                            SmotrimBrandCardView(
-                                brand = brand,
-                                imageLoader = imageLoader,
-                                isFavorite = "brand:${brand.brandId}" in favoriteKeys,
-                                onClick = { onOpenBrand(brand) },
-                                onLongClick = { onToggleFavoriteBrand(brand) },
-                            )
+                    itemsIndexed(state.brands, key = { _, b -> b.brandId }) { idx, brand ->
+                        if (idx >= state.brands.size - 8 && state.hasMorePages && !state.isLoadingMore) {
+                            LaunchedEffect(state.brands.size) { onLoadMore() }
                         }
-                        if (state.isLoadingMore) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator(modifier = Modifier.size(28.dp), color = SmotrimCyan)
-                                }
+                        SmotrimBrandCardView(
+                            brand = brand,
+                            imageLoader = imageLoader,
+                            isFavorite = "brand:${brand.brandId}" in favoriteKeys,
+                            onClick = { onOpenBrand(brand) },
+                            onLongClick = { onToggleFavoriteBrand(brand) },
+                        )
+                    }
+                    if (state.isLoadingMore) {
+                        item(key = "catalog_loading_more", span = { GridItemSpan(maxLineSpan) }) {
+                            Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(modifier = Modifier.size(28.dp), color = SmotrimCyan)
                             }
                         }
                     }

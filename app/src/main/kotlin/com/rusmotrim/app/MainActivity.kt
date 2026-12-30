@@ -121,7 +121,10 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val colorKey = when {
-            event.keyCode == KeyEvent.KEYCODE_PROG_RED || event.keyCode == KeyEvent.KEYCODE_F9 || event.scanCode == 398 -> RemoteColorKey.RED
+            event.keyCode == KeyEvent.KEYCODE_PROG_RED ||
+                event.keyCode == KeyEvent.KEYCODE_MENU ||
+                event.keyCode == KeyEvent.KEYCODE_F9 ||
+                event.scanCode == 398 -> RemoteColorKey.RED
             event.keyCode == KeyEvent.KEYCODE_PROG_GREEN || event.keyCode == KeyEvent.KEYCODE_F10 || event.scanCode == 399 -> RemoteColorKey.GREEN
             event.keyCode == KeyEvent.KEYCODE_PROG_YELLOW || event.keyCode == KeyEvent.KEYCODE_F11 || event.scanCode == 400 -> RemoteColorKey.YELLOW
             event.keyCode == KeyEvent.KEYCODE_PROG_BLUE || event.keyCode == KeyEvent.KEYCODE_F12 || event.scanCode == 401 -> RemoteColorKey.BLUE
@@ -578,6 +581,16 @@ private fun RuSmotrimAdaptiveRoot(
                 }
 
                 if (useTvInterface) {
+                    BackHandler(
+                        enabled = !tvSidebarOpen &&
+                            tvSection != TvLampaSection.HOME &&
+                            activeBrandDetail == null &&
+                            activePersonDetail == null &&
+                            downloadPicker == null &&
+                            !showTargetPicker,
+                    ) {
+                        tvSidebarOpen = true
+                    }
                     BackHandler(enabled = tvSidebarOpen) { tvSidebarOpen = false }
                     Column(modifier = Modifier.fillMaxSize()) {
                         TvLampaTopBar(
