@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -556,118 +557,127 @@ private fun DesktopSmotrimRoot(
                     }
                 }
 
-                if (useTvInterface) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        TvLampaTopBar(
-                            currentSection = tvSection,
-                            activePlaybackTarget = activePlaybackTarget,
-                            activeDownloadsCount = activeDownloadsCount,
-                            alwaysOpenSidebar = true,
-                            onToggleSidebar = {},
-                            onOpenSearch = {
-                                onSelectTvSection(TvLampaSection.SEARCH)
-                                onBumpSearchFocus()
+                val saveableStateHolder = rememberSaveableStateHolder()
+                when {
+                    activePersonDetail != null -> {
+                        val pd = activePersonDetail!!
+                        PersonDetailOverlayScreen(
+                            state = pd,
+                            favoriteKeys = favoriteKeys,
+                            imageLoader = vm.imageLoader,
+                            onBack = { vm.closePersonDetail() },
+                            onToggleFavorite = vm::toggleFavoritePerson,
+                            onOpenBrand = { card ->
+                                vm.closePersonDetail()
+                                vm.openBrandDetail(card.brandId, card)
                             },
-                            onOpenPlaybackTargets = { showTargetPicker = true },
-                            onOpenSettings = { onSelectTvSection(TvLampaSection.SETTINGS) },
-                            onExitLampaOnDesktop = { vm.setTvUiMode(TvUiMode.PHONE) },
                         )
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            TvLampaSidebar(
-                                currentSection = tvSection,
-                                isOpen = true,
-                                alwaysOpen = true,
-                                onSelectSection = { sec ->
-                                    onSelectTvSection(sec)
-                                    if (sec == TvLampaSection.RADIO) {
-                                        vm.selectChannelGroup(SmotrimChannelGroup.RADIO)
-                                        vm.selectLiveChannel(200)
-                                    } else if (sec == TvLampaSection.LIVE_TV && tvState.channelGroup == SmotrimChannelGroup.RADIO) {
-                                        vm.selectChannelGroup(SmotrimChannelGroup.ALL)
-                                    }
-                                },
+                    }
+                    activeBrandDetail != null -> {
+                        val bd = activeBrandDetail!!
+                        saveableStateHolder.SaveableStateProvider("brand_detail_${bd.brandId}") {
+                            BrandDetailOverlayScreen(
+                                state = bd,
+                                favoriteKeys = favoriteKeys,
+                                watchlistIds = watchlistIds,
+                                watchHistoryById = watchHistoryById,
+                                downloadsByWorkId = downloadsByWorkId,
+                                imageLoader = vm.imageLoader,
+                                onBack = { vm.popBrandDetail() },
+                                onToggleFavorite = vm::toggleFavoriteBrand,
+                                onSelectSeason = vm::selectBrandSeason,
+                                onEpisodeSearchChange = vm::updateBrandEpisodeSearch,
+                                onLoadMoreEpisodes = vm::loadMoreBrandEpisodes,
+                                onPlayEpisode = { vm.playEpisodeCard(it) },
+                                onDownloadEpisode = { vm.requestDownloadEpisode(it) },
+                                onToggleWatchlistEpisode = vm::toggleWatchlistEpisode,
+                                onOpenPerson = { vm.openPersonDetail(it.personId, it) },
+                                onOpenSimilarBrand = { vm.openBrandDetail(it.brandId, it) },
                             )
-                            Box(modifier = Modifier.weight(1f)) {
-                                RenderDesktopContent(tvSection.name)
-                            }
                         }
                     }
-                } else {
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        NavigationRail(
-                            containerColor = SmotrimSurfaceDark,
-                            modifier = Modifier.fillMaxHeight(),
-                        ) {
-                            DesktopTab.entries.forEach { tab ->
-                                NavigationRailItem(
-                                    selected = desktopTab == tab,
-                                    onClick = { onSelectDesktopTab(tab) },
-                                    icon = {
-                                        if (tab == DesktopTab.DOWNLOADS && activeDownloadsCount > 0) {
-                                            BadgedBox(badge = { Badge { Text("$activeDownloadsCount") } }) {
-                                                Icon(tab.icon, contentDescription = tab.titleRu)
-                                            }
-                                        } else {
-                                            Icon(tab.icon, contentDescription = tab.titleRu)
+                    else -> {
+                        saveableStateHolder.SaveableStateProvider("desktop_main_root") {
+                            if (useTvInterface) {
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    TvLampaTopBar(
+                                        currentSection = tvSection,
+                                        activePlaybackTarget = activePlaybackTarget,
+                                        activeDownloadsCount = activeDownloadsCount,
+                                        alwaysOpenSidebar = true,
+                                        onToggleSidebar = {},
+                                        onOpenSearch = {
+                                            onSelectTvSection(TvLampaSection.SEARCH)
+                                            onBumpSearchFocus()
+                                        },
+                                        onOpenPlaybackTargets = { showTargetPicker = true },
+                                        onOpenSettings = { onSelectTvSection(TvLampaSection.SETTINGS) },
+                                        onExitLampaOnDesktop = { vm.setTvUiMode(TvUiMode.PHONE) },
+                                    )
+                                    Row(modifier = Modifier.fillMaxSize()) {
+                                        TvLampaSidebar(
+                                            currentSection = tvSection,
+                                            isOpen = true,
+                                            alwaysOpen = true,
+                                            onSelectSection = { sec ->
+                                                onSelectTvSection(sec)
+                                                if (sec == TvLampaSection.RADIO) {
+                                                    vm.selectChannelGroup(SmotrimChannelGroup.RADIO)
+                                                    vm.selectLiveChannel(200)
+                                                } else if (sec == TvLampaSection.LIVE_TV && tvState.channelGroup == SmotrimChannelGroup.RADIO) {
+                                                    vm.selectChannelGroup(SmotrimChannelGroup.ALL)
+                                                }
+                                            },
+                                        )
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            RenderDesktopContent(tvSection.name)
                                         }
-                                    },
-                                    label = { Text(tab.titleRu, fontSize = 11.sp) },
-                                )
-                            }
-                            Spacer(Modifier.weight(1f))
-                            Box(modifier = Modifier.padding(bottom = 8.dp)) {
-                                PlaybackTargetBadgeButton(
-                                    target = activePlaybackTarget,
-                                    onClick = { showTargetPicker = true },
-                                )
-                            }
-                            NavigationRailItem(
-                                selected = false,
-                                onClick = { vm.setTvUiMode(TvUiMode.TV) },
-                                icon = { Icon(Icons.Filled.Tv, contentDescription = "Lampa ТВ") },
-                                label = { Text("Lampa ТВ", fontSize = 11.sp) },
-                            )
-                        }
+                                    }
+                                }
+                            } else {
+                                Row(modifier = Modifier.fillMaxSize()) {
+                                    NavigationRail(
+                                        containerColor = SmotrimSurfaceDark,
+                                        modifier = Modifier.fillMaxHeight(),
+                                    ) {
+                                        DesktopTab.entries.forEach { tab ->
+                                            NavigationRailItem(
+                                                selected = desktopTab == tab,
+                                                onClick = { onSelectDesktopTab(tab) },
+                                                icon = {
+                                                    if (tab == DesktopTab.DOWNLOADS && activeDownloadsCount > 0) {
+                                                        BadgedBox(badge = { Badge { Text("$activeDownloadsCount") } }) {
+                                                            Icon(tab.icon, contentDescription = tab.titleRu)
+                                                        }
+                                                    } else {
+                                                        Icon(tab.icon, contentDescription = tab.titleRu)
+                                                    }
+                                                },
+                                                label = { Text(tab.titleRu, fontSize = 11.sp) },
+                                            )
+                                        }
+                                        Spacer(Modifier.weight(1f))
+                                        Box(modifier = Modifier.padding(bottom = 8.dp)) {
+                                            PlaybackTargetBadgeButton(
+                                                target = activePlaybackTarget,
+                                                onClick = { showTargetPicker = true },
+                                            )
+                                        }
+                                        NavigationRailItem(
+                                            selected = false,
+                                            onClick = { vm.setTvUiMode(TvUiMode.TV) },
+                                            icon = { Icon(Icons.Filled.Tv, contentDescription = "Lampa ТВ") },
+                                            label = { Text("Lampa ТВ", fontSize = 11.sp) },
+                                        )
+                                    }
 
-                        Box(modifier = Modifier.weight(1f)) {
-                            RenderDesktopContent(desktopTab.name)
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        RenderDesktopContent(desktopTab.name)
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-
-                activeBrandDetail?.let { bd ->
-                    BrandDetailOverlayScreen(
-                        state = bd,
-                        favoriteKeys = favoriteKeys,
-                        watchlistIds = watchlistIds,
-                        watchHistoryById = watchHistoryById,
-                        downloadsByWorkId = downloadsByWorkId,
-                        imageLoader = vm.imageLoader,
-                        onBack = { vm.popBrandDetail() },
-                        onToggleFavorite = vm::toggleFavoriteBrand,
-                        onSelectSeason = vm::selectBrandSeason,
-                        onEpisodeSearchChange = vm::updateBrandEpisodeSearch,
-                        onLoadMoreEpisodes = vm::loadMoreBrandEpisodes,
-                        onPlayEpisode = { vm.playEpisodeCard(it) },
-                        onDownloadEpisode = { vm.requestDownloadEpisode(it) },
-                        onToggleWatchlistEpisode = vm::toggleWatchlistEpisode,
-                        onOpenPerson = { vm.openPersonDetail(it.personId, it) },
-                        onOpenSimilarBrand = { vm.openBrandDetail(it.brandId, it) },
-                    )
-                }
-
-                activePersonDetail?.let { pd ->
-                    PersonDetailOverlayScreen(
-                        state = pd,
-                        favoriteKeys = favoriteKeys,
-                        imageLoader = vm.imageLoader,
-                        onBack = { vm.closePersonDetail() },
-                        onToggleFavorite = vm::toggleFavoritePerson,
-                        onOpenBrand = { card ->
-                            vm.closePersonDetail()
-                            vm.openBrandDetail(card.brandId, card)
-                        },
-                    )
                 }
 
                 downloadPicker?.let { dlg ->

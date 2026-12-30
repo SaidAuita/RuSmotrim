@@ -77,6 +77,7 @@ import com.rusmotrim.app.ui.theme.SmotrimSurfaceDark
 import com.rusmotrim.app.ui.theme.formatBytesRu
 import com.rusmotrim.app.ui.theme.tvFocusHighlight
 import com.rusmotrim.app.ui.theme.tvNoSelfFocus
+import com.rusmotrim.app.ui.theme.tvRowContainerHighlight
 
 enum class ShelfSubTab(val titleRu: String) {
     FAVORITES("Избранное"),
@@ -225,8 +226,7 @@ fun MyShelfFavoritesScreen(
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                        .clickable { onOpenFavorite(fav) },
+                                        .tvRowContainerHighlight(RoundedCornerShape(12.dp)),
                                     shape = RoundedCornerShape(12.dp),
                                     color = SmotrimSurfaceDark,
                                     border = BorderStroke(1.dp, SmotrimCardBorder),
@@ -236,23 +236,33 @@ fun MyShelfFavoritesScreen(
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        SmotrimAsyncImage(
-                                            url = fav.imageUrl,
-                                            imageLoader = imageLoader,
-                                            contentDescription = fav.title,
-                                            fallbackTitle = fav.title,
-                                            modifier = Modifier.width(110.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            val kindBadge = when (fav.kind) {
-                                                FavoriteKind.BRAND -> if (fav.isAudio) "Аудиопроект" else "Проект"
-                                                FavoriteKind.CHANNEL -> if (fav.isAudio) "Радио" else "Телеканал"
-                                                FavoriteKind.PERSON -> "Персона"
-                                            }
-                                            Text(kindBadge, color = SmotrimCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                            Text(fav.title, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 2)
-                                            if (fav.subtitle.isNotBlank()) {
-                                                Text(fav.subtitle, color = Color(0xFF8EA0BC), fontSize = 12.sp)
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .tvFocusHighlight(RoundedCornerShape(8.dp))
+                                                .clickable { onOpenFavorite(fav) },
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            SmotrimAsyncImage(
+                                                url = fav.imageUrl,
+                                                imageLoader = imageLoader,
+                                                contentDescription = fav.title,
+                                                fallbackTitle = fav.title,
+                                                modifier = Modifier.width(110.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                val kindBadge = when (fav.kind) {
+                                                    FavoriteKind.BRAND -> if (fav.isAudio) "Аудиопроект" else "Проект"
+                                                    FavoriteKind.CHANNEL -> if (fav.isAudio) "Радио" else "Телеканал"
+                                                    FavoriteKind.PERSON -> "Персона"
+                                                }
+                                                Text(kindBadge, color = SmotrimCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                                Text(fav.title, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 2)
+                                                if (fav.subtitle.isNotBlank()) {
+                                                    Text(fav.subtitle, color = Color(0xFF8EA0BC), fontSize = 12.sp)
+                                                }
                                             }
                                         }
                                         IconButton(onClick = { onRemoveFavorite(fav) }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(8.dp))) {
@@ -279,8 +289,7 @@ fun MyShelfFavoritesScreen(
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .tvFocusHighlight(RoundedCornerShape(12.dp))
-                                        .clickable { onPlayWatchlist(wl) },
+                                        .tvRowContainerHighlight(RoundedCornerShape(12.dp)),
                                     shape = RoundedCornerShape(12.dp),
                                     color = SmotrimSurfaceDark,
                                     border = BorderStroke(1.dp, SmotrimCardBorder),
@@ -290,20 +299,30 @@ fun MyShelfFavoritesScreen(
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        SmotrimAsyncImage(
-                                            url = wl.imageUrl,
-                                            imageLoader = imageLoader,
-                                            contentDescription = wl.title,
-                                            fallbackTitle = wl.title,
-                                            modifier = Modifier.width(120.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
-                                        )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(wl.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2)
-                                            if (wl.subtitle.isNotBlank()) {
-                                                Text(wl.subtitle, color = Color(0xFF8EA0BC), fontSize = 12.sp)
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .tvFocusHighlight(RoundedCornerShape(8.dp))
+                                                .clickable { onPlayWatchlist(wl) },
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            SmotrimAsyncImage(
+                                                url = wl.imageUrl,
+                                                imageLoader = imageLoader,
+                                                contentDescription = wl.title,
+                                                fallbackTitle = wl.title,
+                                                modifier = Modifier.width(120.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(wl.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2)
+                                                if (wl.subtitle.isNotBlank()) {
+                                                    Text(wl.subtitle, color = Color(0xFF8EA0BC), fontSize = 12.sp)
+                                                }
                                             }
                                         }
-                                        IconButton(onClick = { onRemoveWatchlist(wl) }) {
+                                        IconButton(onClick = { onRemoveWatchlist(wl) }, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(8.dp))) {
                                             Icon(Icons.Filled.Delete, contentDescription = "Убрать", tint = Color(0xFF9EB1CE))
                                         }
                                     }
@@ -330,8 +349,7 @@ private fun DownloadRecordCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .tvFocusHighlight(RoundedCornerShape(12.dp))
-            .then(if (record.status == LocalDownloadStatus.COMPLETED) Modifier.clickable(onClick = onPlay) else Modifier),
+            .tvRowContainerHighlight(RoundedCornerShape(12.dp)),
         shape = RoundedCornerShape(12.dp),
         color = SmotrimSurfaceDark,
         border = BorderStroke(

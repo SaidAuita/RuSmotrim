@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.StarBorder
@@ -44,9 +46,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -82,6 +88,9 @@ import com.rusmotrim.app.ui.theme.SmotrimSurfaceVariant
 import com.rusmotrim.app.ui.theme.formatDurationSecRu
 import com.rusmotrim.app.ui.theme.tvCardFocus
 import com.rusmotrim.app.ui.theme.tvFocusHighlight
+import com.rusmotrim.app.ui.theme.tvNoSelfFocus
+import com.rusmotrim.app.ui.theme.tvRowContainerHighlight
+import kotlinx.coroutines.delay
 
 @Composable
 fun SmotrimAsyncImage(
@@ -263,7 +272,6 @@ fun SmotrimBrandCardView(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SmotrimEpisodeRowCard(
     episode: SmotrimEpisodeCard,
@@ -276,22 +284,31 @@ fun SmotrimEpisodeRowCard(
     onToggleWatchlist: (() -> Unit)? = null,
     onOpenBrand: (() -> Unit)? = null,
     compactMobile: Boolean = false,
+    primaryFocusRequester: FocusRequester? = null,
 ) {
+    val playBtnMod = Modifier
+        .then(if (primaryFocusRequester != null) Modifier.focusRequester(primaryFocusRequester) else Modifier)
+        .tvFocusHighlight(RoundedCornerShape(20.dp))
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .tvFocusHighlight(RoundedCornerShape(12.dp))
-            .combinedClickable(
-                onClick = onPlay,
-                onLongClick = onDownload,
-            ),
+            .tvRowContainerHighlight(RoundedCornerShape(12.dp)),
         shape = RoundedCornerShape(12.dp),
         color = SmotrimSurfaceDark,
         border = BorderStroke(1.dp, SmotrimCardBorder),
     ) {
         if (compactMobile) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .tvFocusHighlight(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onPlay),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Box(
                         modifier = Modifier
                             .width(124.dp)
@@ -354,6 +371,7 @@ fun SmotrimEpisodeRowCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                // Order: 1) Архив/Смотреть -> 2) Цикл -> 3) Иконка дискеты без текста
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -362,7 +380,7 @@ fun SmotrimEpisodeRowCard(
                     Button(
                         onClick = onPlay,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).then(playBtnMod),
                     ) {
                         Icon(
                             if (!episode.hasVideoVod && episode.hasAudioVod) Icons.Filled.GraphicEq else Icons.Filled.PlayArrow,
@@ -372,125 +390,145 @@ fun SmotrimEpisodeRowCard(
                         Spacer(Modifier.width(4.dp))
                         val resumeMin = watchProgress?.positionMs?.let { (it / 60_000L).toInt() } ?: 0
                         Text(
-                            text = if (resumeMin > 0) "С ${resumeMin} мин" else "Смотреть",
+                            text = if (resumeMin > 0) "С $resumeMin мин" else "Архив",
                             fontSize = 12.sp,
                             maxLines = 1,
                         )
                     }
-                    DownloadActionChip(downloadRecord = downloadRecord, onClick = onDownload)
                     if (onOpenBrand != null && episode.brandId != null) {
                         OutlinedButton(
                             onClick = onOpenBrand,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
                         ) {
-                            Text("Цикл ›", fontSize = 11.5.sp)
+                            Text("Цикл", fontSize = 11.5.sp)
                         }
                     }
+                    DownloadActionChip(downloadRecord = downloadRecord, onClick = onDownload)
                 }
             }
         } else {
             Row(
-                modifier = Modifier.padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .width(176.dp)
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(8.dp)),
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .tvFocusHighlight(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onPlay)
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SmotrimAsyncImage(
-                        url = episode.imageUrl,
-                        imageLoader = imageLoader,
-                        contentDescription = episode.displayFullTitle,
-                        fallbackTitle = episode.displayFullTitle,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    if (episode.durationSec > 0) {
-                        Surface(
-                            color = Color(0xCC000000),
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp),
-                        ) {
-                            Text(
-                                text = formatDurationSecRu(episode.durationSec),
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                    Box(
+                        modifier = Modifier
+                            .width(148.dp)
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(8.dp)),
+                    ) {
+                        SmotrimAsyncImage(
+                            url = episode.imageUrl,
+                            imageLoader = imageLoader,
+                            contentDescription = episode.displayFullTitle,
+                            fallbackTitle = episode.displayFullTitle,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (episode.durationSec > 0) {
+                            Surface(
+                                color = Color(0xCC000000),
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
+                            ) {
+                                Text(
+                                    text = formatDurationSecRu(episode.durationSec),
+                                    color = Color.White,
+                                    fontSize = 10.5.sp,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                )
+                            }
+                        }
+                        if (watchProgress != null && watchProgress.progressFraction > 0.02f) {
+                            LinearProgressIndicator(
+                                progress = { watchProgress.progressFraction },
+                                color = SmotrimGold,
+                                trackColor = Color(0x66000000),
+                                modifier = Modifier.fillMaxWidth().height(3.5.dp).align(Alignment.BottomCenter),
                             )
                         }
                     }
-                    if (watchProgress != null && watchProgress.progressFraction > 0.02f) {
-                        LinearProgressIndicator(
-                            progress = { watchProgress.progressFraction },
-                            color = SmotrimGold,
-                            trackColor = Color(0x66000000),
-                            modifier = Modifier.fillMaxWidth().height(3.5.dp).align(Alignment.BottomCenter),
-                        )
-                    }
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = episode.displayFullTitle,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val meta = buildList {
-                        if (episode.airDateFormatted.isNotBlank()) add(episode.airDateFormatted)
-                        episode.channels.firstOrNull()?.title?.takeIf { it.isNotBlank() }?.let(::add)
-                        if (!episode.hasVideoVod && episode.hasAudioVod) add("Аудиовыпуск")
-                    }.joinToString(" • ")
-                    if (meta.isNotBlank()) {
-                        Text(meta, color = Color(0xFF8EA0BC), fontSize = 12.sp)
-                    }
-                    if (episode.description.isNotBlank()) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
                         Text(
-                            text = episode.description,
-                            color = Color(0xFFB3C0D6),
-                            fontSize = 12.5.sp,
+                            text = episode.displayFullTitle,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.5.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val meta = buildList {
+                            if (episode.airDateFormatted.isNotBlank()) add(episode.airDateFormatted)
+                            episode.channels.firstOrNull()?.title?.takeIf { it.isNotBlank() }?.let(::add)
+                            if (!episode.hasVideoVod && episode.hasAudioVod) add("Аудиовыпуск")
+                        }.joinToString(" • ")
+                        if (meta.isNotBlank()) {
+                            Text(meta, color = Color(0xFF8EA0BC), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (episode.description.isNotBlank()) {
+                            Text(
+                                text = episode.description,
+                                color = Color(0xFFB3C0D6),
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
+                // Order: 1) Архив/Смотреть -> 2) Цикл -> 3) Иконка дискеты без текста -> 4) Позже
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(
                         onClick = onPlay,
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
+                        modifier = playBtnMod,
                     ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            if (!episode.hasVideoVod && episode.hasAudioVod) Icons.Filled.GraphicEq else Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
                         Spacer(Modifier.width(4.dp))
                         val resumeSec = (watchProgress?.positionMs ?: 0L) / 1000L
                         Text(
-                            if (resumeSec > 30L) "С ${formatDurationSecRu(resumeSec.toInt())}" else "Смотреть",
-                            fontSize = 12.5.sp,
+                            if (resumeSec > 30L) "С ${formatDurationSecRu(resumeSec.toInt())}" else "Архив",
+                            fontSize = 12.sp,
                         )
+                    }
+                    if (onOpenBrand != null && episode.brandId != null) {
+                        OutlinedButton(
+                            onClick = onOpenBrand,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                        ) {
+                            Text("Цикл", fontSize = 11.5.sp)
+                        }
                     }
                     DownloadActionChip(downloadRecord = downloadRecord, onClick = onDownload)
                     if (onToggleWatchlist != null) {
                         IconButton(
                             onClick = onToggleWatchlist,
-                            modifier = Modifier.tvFocusHighlight(CircleShape),
+                            modifier = Modifier.size(34.dp).tvFocusHighlight(CircleShape),
                         ) {
                             Icon(
                                 imageVector = if (isInWatchlist) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                                 contentDescription = "Позже",
                                 tint = if (isInWatchlist) SmotrimGold else Color(0xFFB3C0D6),
+                                modifier = Modifier.size(19.dp),
                             )
-                        }
-                    }
-                    if (onOpenBrand != null && episode.brandId != null) {
-                        OutlinedButton(
-                            onClick = onOpenBrand,
-                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
-                        ) {
-                            Text("Все вып.", fontSize = 12.sp)
                         }
                     }
                 }
@@ -499,41 +537,56 @@ fun SmotrimEpisodeRowCard(
     }
 }
 
+/**
+ * Icon-only floppy disk ("дискета без текста") save-to-storage button across all cards!
+ */
 @Composable
 fun DownloadActionChip(
     downloadRecord: LocalDownloadRecord?,
     onClick: () -> Unit,
 ) {
     val st = downloadRecord?.status
+    val borderColor = when (st) {
+        LocalDownloadStatus.COMPLETED -> SmotrimArchiveGreen
+        LocalDownloadStatus.DOWNLOADING, LocalDownloadStatus.QUEUED -> SmotrimGold
+        else -> SmotrimCyan
+    }
     OutlinedButton(
         onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        border = BorderStroke(
-            1.dp,
-            when (st) {
-                LocalDownloadStatus.COMPLETED -> SmotrimArchiveGreen
-                LocalDownloadStatus.DOWNLOADING, LocalDownloadStatus.QUEUED -> SmotrimGold
-                else -> SmotrimCyan
-            },
-        ),
-        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
+        border = BorderStroke(1.dp, borderColor),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .defaultMinSize(minWidth = 38.dp, minHeight = 34.dp)
+            .tvFocusHighlight(RoundedCornerShape(12.dp)),
     ) {
         when (st) {
             LocalDownloadStatus.COMPLETED -> {
-                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = SmotrimArchiveGreen, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Сохранено", color = SmotrimArchiveGreen, fontSize = 11.5.sp)
+                Icon(
+                    imageVector = Icons.Filled.Save,
+                    contentDescription = "Сохранено на носителе",
+                    tint = SmotrimArchiveGreen,
+                    modifier = Modifier.size(18.dp),
+                )
             }
             LocalDownloadStatus.DOWNLOADING, LocalDownloadStatus.QUEUED -> {
                 val pct = ((downloadRecord.progressFraction) * 100).toInt()
-                Icon(Icons.Filled.Download, contentDescription = null, tint = SmotrimGold, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("$pct%", color = SmotrimGold, fontSize = 11.5.sp)
+                Icon(
+                    imageVector = Icons.Filled.Save,
+                    contentDescription = "Сохранение $pct%",
+                    tint = SmotrimGold,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(3.dp))
+                Text("$pct%", color = SmotrimGold, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
             }
             else -> {
-                Icon(Icons.Filled.Download, contentDescription = null, tint = SmotrimCyan, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("На носитель", color = SmotrimCyan, fontSize = 11.5.sp)
+                Icon(
+                    imageVector = Icons.Filled.Save,
+                    contentDescription = "Сохранить на носитель",
+                    tint = SmotrimCyan,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }
@@ -550,8 +603,7 @@ fun SmotrimPlotRowCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .tvFocusHighlight(RoundedCornerShape(12.dp))
-            .clickable(onClick = onPlay),
+            .tvRowContainerHighlight(RoundedCornerShape(12.dp)),
         shape = RoundedCornerShape(12.dp),
         color = SmotrimSurfaceDark,
         border = BorderStroke(1.dp, SmotrimCardBorder),
@@ -561,44 +613,66 @@ fun SmotrimPlotRowCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
+            Row(
                 modifier = Modifier
-                    .width(140.dp)
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(8.dp)),
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .tvFocusHighlight(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onPlay)
+                    .padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                SmotrimAsyncImage(
-                    url = plot.imageUrl,
-                    imageLoader = imageLoader,
-                    contentDescription = plot.title,
-                    fallbackTitle = plot.brandTitle.ifBlank { "Сюжет" },
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (plot.durationSec > 0) {
-                    Surface(
-                        color = Color(0xCC000000),
-                        shape = RoundedCornerShape(4.dp),
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
-                    ) {
-                        Text(
-                            text = formatDurationSecRu(plot.durationSec),
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                        )
+                Box(
+                    modifier = Modifier
+                        .width(136.dp)
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(8.dp)),
+                ) {
+                    SmotrimAsyncImage(
+                        url = plot.imageUrl,
+                        imageLoader = imageLoader,
+                        contentDescription = plot.title,
+                        fallbackTitle = plot.brandTitle.ifBlank { "Сюжет" },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (plot.durationSec > 0) {
+                        Surface(
+                            color = Color(0xCC000000),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
+                        ) {
+                            Text(
+                                text = formatDurationSecRu(plot.durationSec),
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (plot.brandTitle.isNotBlank()) {
+                        Text(plot.brandTitle, color = SmotrimCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(plot.title, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (plot.airDateFormatted.isNotBlank()) {
+                        Text(plot.airDateFormatted, color = Color(0xFF8EA0BC), fontSize = 11.sp)
                     }
                 }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (plot.brandTitle.isNotBlank()) {
-                    Text(plot.brandTitle, color = SmotrimCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = onPlay,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("Архив", fontSize = 11.5.sp)
                 }
-                Text(plot.title, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (plot.airDateFormatted.isNotBlank()) {
-                    Text(plot.airDateFormatted, color = Color(0xFF8EA0BC), fontSize = 11.sp)
-                }
+                DownloadActionChip(downloadRecord = downloadRecord, onClick = onDownload)
             }
-            DownloadActionChip(downloadRecord = downloadRecord, onClick = onDownload)
         }
     }
 }
@@ -671,6 +745,13 @@ fun DownloadQualityPickerDialog(
     onSelectLink: (SmotrimDirectMediaLink) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val firstOptionFocus = remember { FocusRequester() }
+    LaunchedEffect(state) {
+        delay(50L)
+        runCatching { firstOptionFocus.requestFocus() }
+    }
+    var assignedFocus = false
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -693,20 +774,30 @@ fun DownloadQualityPickerDialog(
                 )
                 Spacer(Modifier.height(4.dp))
                 state.vod.directVideoLinks.forEach { link ->
+                    val takeFocus = !assignedFocus
+                    assignedFocus = true
                     Button(
                         onClick = { onSelectLink(link) },
-                        modifier = Modifier.fillMaxWidth().tvFocusHighlight(RoundedCornerShape(10.dp)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (takeFocus) Modifier.focusRequester(firstOptionFocus) else Modifier)
+                            .tvFocusHighlight(RoundedCornerShape(10.dp)),
                         shape = RoundedCornerShape(10.dp),
                     ) {
-                        Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Видео MP4 • ${link.name}", fontWeight = FontWeight.SemiBold)
                     }
                 }
                 state.vod.directAudioLinks.forEach { audioLink ->
+                    val takeFocus = !assignedFocus
+                    assignedFocus = true
                     OutlinedButton(
                         onClick = { onSelectLink(audioLink) },
-                        modifier = Modifier.fillMaxWidth().tvFocusHighlight(RoundedCornerShape(10.dp)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (takeFocus) Modifier.focusRequester(firstOptionFocus) else Modifier)
+                            .tvFocusHighlight(RoundedCornerShape(10.dp)),
                         shape = RoundedCornerShape(10.dp),
                     ) {
                         Icon(Icons.Filled.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -718,9 +809,12 @@ fun DownloadQualityPickerDialog(
         },
         confirmButton = {},
         dismissButton = {
+            val takeFocus = !assignedFocus
             OutlinedButton(
                 onClick = onDismiss,
-                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                modifier = Modifier
+                    .then(if (takeFocus) Modifier.focusRequester(firstOptionFocus) else Modifier)
+                    .tvFocusHighlight(RoundedCornerShape(20.dp)),
             ) {
                 Text("Отмена")
             }

@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
@@ -40,9 +39,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,10 +62,12 @@ import com.rusmotrim.app.data.model.SmotrimPersonCard
 import com.rusmotrim.app.data.model.WatchProgressRecord
 import com.rusmotrim.app.ui.BrandDetailUiState
 import com.rusmotrim.app.ui.PersonDetailUiState
+import com.rusmotrim.app.ui.components.DownloadActionChip
 import com.rusmotrim.app.ui.components.SmotrimAsyncImage
 import com.rusmotrim.app.ui.components.SmotrimBrandCardView
 import com.rusmotrim.app.ui.components.SmotrimEpisodeRowCard
 import com.rusmotrim.app.ui.components.SmotrimPersonChipCard
+import com.rusmotrim.app.ui.theme.LocalIsTvInterface
 import com.rusmotrim.app.ui.theme.SmotrimBgDark
 import com.rusmotrim.app.ui.theme.SmotrimCyan
 import com.rusmotrim.app.ui.theme.SmotrimGold
@@ -70,6 +78,7 @@ import com.rusmotrim.app.ui.theme.SmotrimSurfaceVariant
 import com.rusmotrim.app.ui.theme.TvSafeSearchField
 import com.rusmotrim.app.ui.theme.tvFocusHighlight
 import com.rusmotrim.app.ui.theme.tvNoSelfFocus
+import kotlinx.coroutines.delay
 
 @Composable
 fun BrandDetailOverlayScreen(
@@ -92,8 +101,33 @@ fun BrandDetailOverlayScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val isTv = LocalIsTvInterface.current
     val card = state.detail?.card ?: state.fallbackCard
     val isFav = card != null && ("brand:${card.brandId}" in favoriteKeys)
+    val firstPlayable = remember(state.episodes) { state.episodes.firstOrNull { it.hasPlayableMedia } }
+
+    val backFocusRequester = remember { FocusRequester() }
+    val heroPlayFocusRequester = remember { FocusRequester() }
+    var autoFocusedPlayForBrandId by remember { mutableStateOf(-1) }
+
+    // Immediate D-Pad focus when entering the Brand Detail screen so cursor is ALWAYS active and movable!
+    LaunchedEffect(state.brandId) {
+        delay(45L)
+        if (firstPlayable != null) {
+            autoFocusedPlayForBrandId = state.brandId
+            runCatching { heroPlayFocusRequester.requestFocus() }
+                .onFailure { runCatching { backFocusRequester.requestFocus() } }
+        } else {
+            runCatching { backFocusRequester.requestFocus() }
+        }
+    }
+    LaunchedEffect(state.brandId, firstPlayable?.episodeId) {
+        if (firstPlayable != null && autoFocusedPlayForBrandId != state.brandId) {
+            autoFocusedPlayForBrandId = state.brandId
+            delay(45L)
+            runCatching { heroPlayFocusRequester.requestFocus() }
+        }
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -101,7 +135,8 @@ fun BrandDetailOverlayScreen(
             .background(SmotrimBgDark),
     ) {
         val isCompactPhone = maxWidth < 600.dp
-        val pad = if (isCompactPhone) 12.dp else 20.dp
+        val isShortTvViewport = isTv || maxHeight < 660.dp
+        val pad = if (isCompactPhone) 12.dp else 18.dp
 
         Column(modifier = Modifier.fillMaxSize()) {
             // Top bar
@@ -109,20 +144,27 @@ fun BrandDetailOverlayScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(SmotrimSurfaceDark)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = if (isShortTvViewport) 5.dp else 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 IconButton(
                     onClick = onBack,
-                    modifier = Modifier.tvFocusHighlight(CircleShape),
+                    modifier = Modifier
+                        .focusRequester(backFocusRequester)
+                        .focusProperties {
+                            if (firstPlayable != null) {
+                                down = heroPlayFocusRequester
+                            }
+                        }
+                        .tvFocusHighlight(CircleShape),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                 }
                 Text(
                     text = card?.title ?: "Проект Смотрим",
                     fontWeight = FontWeight.Bold,
-                    fontSize = 16.5.sp,
+                    fontSize = 16.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -143,13 +185,13 @@ fun BrandDetailOverlayScreen(
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
-                contentPadding = PaddingValues(horizontal = pad, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(horizontal = pad, vertical = if (isShortTvViewport) 10.dp else 14.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isShortTvViewport) 10.dp else 14.dp),
             ) {
                 // Hero Metadata Block
                 if (card != null) {
                     item(key = "hero_info") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (isCompactPhone) {
                                 SmotrimAsyncImage(
                                     url = card.imageUrl ?: card.posterUrl,
@@ -164,7 +206,7 @@ fun BrandDetailOverlayScreen(
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 verticalAlignment = Alignment.Top,
                             ) {
                                 if (!isCompactPhone) {
@@ -174,14 +216,14 @@ fun BrandDetailOverlayScreen(
                                         contentDescription = card.title,
                                         fallbackTitle = card.title,
                                         modifier = Modifier
-                                            .width(260.dp)
+                                            .width(if (isShortTvViewport) 216.dp else 260.dp)
                                             .aspectRatio(16f / 10f)
                                             .clip(RoundedCornerShape(12.dp)),
                                     )
                                 }
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -216,38 +258,41 @@ fun BrandDetailOverlayScreen(
                                         card.channels.firstOrNull()?.title?.takeIf { it.isNotBlank() }?.let(::add)
                                     }.joinToString(" • ")
                                     if (metaLine.isNotBlank()) {
-                                        Text(metaLine, color = Color(0xFF9EB1CE), fontSize = 12.5.sp)
+                                        Text(metaLine, color = Color(0xFF9EB1CE), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
 
                                     if (card.description.isNotBlank()) {
                                         Text(
                                             text = card.description,
                                             color = Color(0xFFD5E1F2),
-                                            fontSize = 13.5.sp,
-                                            lineHeight = 19.sp,
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                            maxLines = if (isShortTvViewport) 3 else 5,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
 
-                                    val firstPlayable = state.episodes.firstOrNull { it.hasPlayableMedia }
                                     if (firstPlayable != null) {
-                                        Spacer(Modifier.height(4.dp))
-                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Spacer(Modifier.height(2.dp))
+                                        val firstWId = firstPlayable.watchWorkId
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
                                             Button(
                                                 onClick = { onPlayEpisode(firstPlayable) },
-                                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                                                modifier = Modifier
+                                                    .focusRequester(heroPlayFocusRequester)
+                                                    .tvFocusHighlight(RoundedCornerShape(20.dp)),
                                             ) {
                                                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(4.dp))
-                                                Text(if (state.episodes.size == 1) "Смотреть" else "Смотреть выпуск")
+                                                Text(if (state.episodes.size == 1) "Архив" else "Смотреть выпуск")
                                             }
-                                            OutlinedButton(
+                                            DownloadActionChip(
+                                                downloadRecord = firstWId?.let(downloadsByWorkId::get),
                                                 onClick = { onDownloadEpisode(firstPlayable) },
-                                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
-                                            ) {
-                                                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("На носитель")
-                                            }
+                                            )
                                         }
                                     }
                                 }
@@ -410,6 +455,11 @@ fun PersonDetailOverlayScreen(
     BackHandler(onBack = onBack)
     val person = state.person
     val isFav = person != null && ("person:${person.personId}" in favoriteKeys)
+    val personBackFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(person?.personId) {
+        delay(45L)
+        runCatching { personBackFocusRequester.requestFocus() }
+    }
 
     Column(
         modifier = Modifier
@@ -420,11 +470,16 @@ fun PersonDetailOverlayScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(SmotrimSurfaceDark)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .focusRequester(personBackFocusRequester)
+                    .tvFocusHighlight(CircleShape),
+            ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
             }
             Text(

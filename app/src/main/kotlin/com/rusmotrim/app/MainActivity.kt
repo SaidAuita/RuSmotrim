@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -580,7 +581,51 @@ private fun RuSmotrimAdaptiveRoot(
                     }
                 }
 
-                if (useTvInterface) {
+                // Exclusive full-screen focus tree isolation via SaveableStateHolder:
+                // Only ONE screen layer is composed at a time (while preserving all LazyList/LazyGrid scroll offsets!),
+                // so D-Pad focus on Android TV / Dune HD NEVER stays trapped behind BrandDetail or PersonDetail!
+                val saveableStateHolder = rememberSaveableStateHolder()
+                when {
+                    activePersonDetail != null -> {
+                        val pd = activePersonDetail!!
+                        PersonDetailOverlayScreen(
+                            state = pd,
+                            favoriteKeys = favoriteKeys,
+                            imageLoader = vm.imageLoader,
+                            onBack = { vm.closePersonDetail() },
+                            onToggleFavorite = vm::toggleFavoritePerson,
+                            onOpenBrand = { card ->
+                                vm.closePersonDetail()
+                                vm.openBrandDetail(card.brandId, card)
+                            },
+                        )
+                    }
+                    activeBrandDetail != null -> {
+                        val bd = activeBrandDetail!!
+                        saveableStateHolder.SaveableStateProvider("brand_detail_${bd.brandId}") {
+                            BrandDetailOverlayScreen(
+                                state = bd,
+                                favoriteKeys = favoriteKeys,
+                                watchlistIds = watchlistIds,
+                                watchHistoryById = watchHistoryById,
+                                downloadsByWorkId = downloadsByWorkId,
+                                imageLoader = vm.imageLoader,
+                                onBack = { vm.popBrandDetail() },
+                                onToggleFavorite = vm::toggleFavoriteBrand,
+                                onSelectSeason = vm::selectBrandSeason,
+                                onEpisodeSearchChange = vm::updateBrandEpisodeSearch,
+                                onLoadMoreEpisodes = vm::loadMoreBrandEpisodes,
+                                onPlayEpisode = { vm.playEpisodeCard(it) },
+                                onDownloadEpisode = { vm.requestDownloadEpisode(it) },
+                                onToggleWatchlistEpisode = vm::toggleWatchlistEpisode,
+                                onOpenPerson = { vm.openPersonDetail(it.personId, it) },
+                                onOpenSimilarBrand = { vm.openBrandDetail(it.brandId, it) },
+                            )
+                        }
+                    }
+                    else -> {
+                        saveableStateHolder.SaveableStateProvider("main_root_screen") {
+                            if (useTvInterface) {
                     BackHandler(
                         enabled = !tvSidebarOpen &&
                             tvSection != TvLampaSection.HOME &&
@@ -782,42 +827,9 @@ private fun RuSmotrimAdaptiveRoot(
                             }
                         }
                     }
-                }
-
-                // Detail Overlays (Brand -> Person)
-                activeBrandDetail?.let { bd ->
-                    BrandDetailOverlayScreen(
-                        state = bd,
-                        favoriteKeys = favoriteKeys,
-                        watchlistIds = watchlistIds,
-                        watchHistoryById = watchHistoryById,
-                        downloadsByWorkId = downloadsByWorkId,
-                        imageLoader = vm.imageLoader,
-                        onBack = { vm.popBrandDetail() },
-                        onToggleFavorite = vm::toggleFavoriteBrand,
-                        onSelectSeason = vm::selectBrandSeason,
-                        onEpisodeSearchChange = vm::updateBrandEpisodeSearch,
-                        onLoadMoreEpisodes = vm::loadMoreBrandEpisodes,
-                        onPlayEpisode = { vm.playEpisodeCard(it) },
-                        onDownloadEpisode = { vm.requestDownloadEpisode(it) },
-                        onToggleWatchlistEpisode = vm::toggleWatchlistEpisode,
-                        onOpenPerson = { vm.openPersonDetail(it.personId, it) },
-                        onOpenSimilarBrand = { vm.openBrandDetail(it.brandId, it) },
-                    )
-                }
-
-                activePersonDetail?.let { pd ->
-                    PersonDetailOverlayScreen(
-                        state = pd,
-                        favoriteKeys = favoriteKeys,
-                        imageLoader = vm.imageLoader,
-                        onBack = { vm.closePersonDetail() },
-                        onToggleFavorite = vm::toggleFavoritePerson,
-                        onOpenBrand = { card ->
-                            vm.closePersonDetail()
-                            vm.openBrandDetail(card.brandId, card)
-                        },
-                    )
+                            }
+                        }
+                    }
                 }
 
                 downloadPicker?.let { dlg ->

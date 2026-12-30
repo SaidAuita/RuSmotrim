@@ -91,6 +91,27 @@ fun RuSmotrimTheme(content: @Composable () -> Unit) {
 
 fun Modifier.tvNoSelfFocus(): Modifier = this.focusProperties { canFocus = false }
 
+/**
+ * Purely visual highlight for multi-button row containers (creates NO focusable node of its own,
+ * so D-Pad Left/Right freely traverses all buttons inside the card while visually lighting up the active row).
+ */
+fun Modifier.tvRowContainerHighlight(
+    shape: Shape = RoundedCornerShape(12.dp),
+    borderWidth: Dp = 1.5.dp,
+    activeBorderColor: Color = SmotrimCyan,
+): Modifier = composed {
+    var hasChildFocus by remember { mutableStateOf(false) }
+    this
+        .onFocusChanged { hasChildFocus = it.hasFocus }
+        .then(
+            if (hasChildFocus) {
+                Modifier.border(width = borderWidth, color = activeBorderColor, shape = shape)
+            } else {
+                Modifier
+            },
+        )
+}
+
 fun Modifier.tvFocusHighlight(
     shape: Shape = RoundedCornerShape(12.dp),
     borderWidth: Dp = 2.5.dp,

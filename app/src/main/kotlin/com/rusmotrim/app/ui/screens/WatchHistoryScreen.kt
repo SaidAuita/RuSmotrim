@@ -69,6 +69,7 @@ import com.rusmotrim.app.ui.theme.TvSafeSearchField
 import com.rusmotrim.app.ui.theme.formatDurationSecRu
 import com.rusmotrim.app.ui.theme.tvFocusHighlight
 import com.rusmotrim.app.ui.theme.tvNoSelfFocus
+import com.rusmotrim.app.ui.theme.tvRowContainerHighlight
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -666,8 +667,7 @@ private fun WatchHistoryItemCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .tvFocusHighlight(RoundedCornerShape(12.dp))
-            .clickable(onClick = onResume),
+            .tvRowContainerHighlight(RoundedCornerShape(12.dp)),
         shape = RoundedCornerShape(12.dp),
         color = SmotrimSurfaceDark,
         border = BorderStroke(1.dp, if (record.isCompleted) Color(0xFF284737) else SmotrimCardBorder),
@@ -680,103 +680,114 @@ private fun WatchHistoryItemCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .width(
-                            when {
-                                isCompactPhone -> 118.dp
-                                isCompactTvRow -> 132.dp
-                                else -> 160.dp
-                            },
-                        )
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(8.dp)),
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .tvFocusHighlight(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onResume)
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SmotrimAsyncImage(
-                        url = record.posterUrl,
-                        imageLoader = imageLoader,
-                        contentDescription = record.title,
-                        fallbackTitle = record.title,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    if (durSec > 0) {
-                        Surface(
-                            color = Color(0xCC000000),
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
-                        ) {
-                            Text(
-                                text = formatDurationSecRu(durSec),
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                    Box(
+                        modifier = Modifier
+                            .width(
+                                when {
+                                    isCompactPhone -> 118.dp
+                                    isCompactTvRow -> 132.dp
+                                    else -> 160.dp
+                                },
                             )
-                        }
-                    }
-                    if (record.progressFraction > 0.01f) {
-                        LinearProgressIndicator(
-                            progress = { record.progressFraction },
-                            color = if (record.isCompleted) SmotrimArchiveGreen else SmotrimGold,
-                            trackColor = Color(0x66000000),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.5.dp)
-                                .align(Alignment.BottomCenter),
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(8.dp)),
                     ) {
-                        val topBadge = buildList {
-                            if (record.isAudio) add("Аудио")
-                            if (record.subtitle.isNotBlank() && !record.title.startsWith(record.subtitle, ignoreCase = true)) {
-                                add(record.subtitle)
+                        SmotrimAsyncImage(
+                            url = record.posterUrl,
+                            imageLoader = imageLoader,
+                            contentDescription = record.title,
+                            fallbackTitle = record.title,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (durSec > 0) {
+                            Surface(
+                                color = Color(0xCC000000),
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
+                            ) {
+                                Text(
+                                    text = formatDurationSecRu(durSec),
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                )
                             }
-                        }.joinToString(" • ")
-                        if (topBadge.isNotBlank()) {
-                            Text(
-                                text = topBadge,
-                                color = SmotrimCyan,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                        } else {
-                            Spacer(Modifier.width(1.dp))
                         }
-                        if (watchedAtStamp.isNotBlank()) {
-                            Text(
-                                text = watchedAtStamp,
-                                color = Color(0xFF8EA0BC),
-                                fontSize = 11.5.sp,
+                        if (record.progressFraction > 0.01f) {
+                            LinearProgressIndicator(
+                                progress = { record.progressFraction },
+                                color = if (record.isCompleted) SmotrimArchiveGreen else SmotrimGold,
+                                trackColor = Color(0x66000000),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.5.dp)
+                                    .align(Alignment.BottomCenter),
                             )
                         }
                     }
 
-                    Text(
-                        text = record.title,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = if (isCompactPhone) 13.5.sp else 15.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val topBadge = buildList {
+                                if (record.isAudio) add("Аудио")
+                                if (record.subtitle.isNotBlank() && !record.title.startsWith(record.subtitle, ignoreCase = true)) {
+                                    add(record.subtitle)
+                                }
+                            }.joinToString(" • ")
+                            if (topBadge.isNotBlank()) {
+                                Text(
+                                    text = topBadge,
+                                    color = SmotrimCyan,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            } else {
+                                Spacer(Modifier.width(1.dp))
+                            }
+                            if (watchedAtStamp.isNotBlank()) {
+                                Text(
+                                    text = watchedAtStamp,
+                                    color = Color(0xFF8EA0BC),
+                                    fontSize = 11.5.sp,
+                                )
+                            }
+                        }
 
-                    Text(
-                        text = exactProgressText,
-                        color = if (record.isCompleted) SmotrimArchiveGreen else SmotrimGold,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
+                        Text(
+                            text = record.title,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = if (isCompactPhone) 13.5.sp else 15.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+
+                        Text(
+                            text = exactProgressText,
+                            color = if (record.isCompleted) SmotrimArchiveGreen else SmotrimGold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
 
                 if (!isCompactPhone) {
@@ -789,7 +800,7 @@ private fun WatchHistoryItemCard(
                 }
             }
 
-            // Action bar (Block 3): Continue, From Start, All Episodes, Save to Storage, Mark Completed
+            // Action bar: Play/Continue -> С начала -> Цикл -> Иконка дискеты -> Досмотрено
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -828,20 +839,20 @@ private fun WatchHistoryItemCard(
                     }
                 }
 
-                DownloadActionChip(
-                    downloadRecord = downloadRecord,
-                    onClick = onDownload,
-                )
-
                 if (onOpenBrand != null) {
                     OutlinedButton(
                         onClick = onOpenBrand,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
                     ) {
-                        Text("Все выпуски ›", fontSize = 11.5.sp)
+                        Text("Цикл", fontSize = 11.5.sp)
                     }
                 }
+
+                DownloadActionChip(
+                    downloadRecord = downloadRecord,
+                    onClick = onDownload,
+                )
 
                 if (!record.isCompleted) {
                     OutlinedButton(

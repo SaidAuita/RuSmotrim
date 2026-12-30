@@ -91,6 +91,7 @@ import com.rusmotrim.app.ui.theme.SmotrimSurfaceDark
 import com.rusmotrim.app.ui.theme.TvSafeSearchField
 import com.rusmotrim.app.ui.theme.tvFocusHighlight
 import com.rusmotrim.app.ui.theme.tvNoSelfFocus
+import com.rusmotrim.app.ui.theme.tvRowContainerHighlight
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -968,9 +969,10 @@ private fun EpgProgramSlotCard(
     val isLive = program.isLiveAt(nowMs)
     val baseMod = Modifier
         .fillMaxWidth()
-        .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-        .tvFocusHighlight(RoundedCornerShape(12.dp))
-        .clickable(onClick = onPrimaryClick)
+        .tvRowContainerHighlight(
+            shape = RoundedCornerShape(12.dp),
+            activeBorderColor = if (isLive) SmotrimGold else SmotrimCyan,
+        )
 
     Surface(
         modifier = baseMod,
@@ -980,73 +982,84 @@ private fun EpgProgramSlotCard(
     ) {
         if (isCompactTvRow) {
             // Single-band horizontal TV / Desktop 1080p row: thumbnail + title/meta on the left, actions on the right!
-            // Fits 4–5 complete rows simultaneously on 1920x1080 (540dp) screen!
+            // Outer Surface is NOT focusable so D-Pad Left/Right moves freely across [Архив] -> [Цикл ›] -> [💾]!
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .width(126.dp)
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(8.dp)),
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .tvFocusHighlight(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onPrimaryClick)
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SmotrimAsyncImage(
-                        url = program.imageUrl,
-                        imageLoader = imageLoader,
-                        contentDescription = program.programName,
-                        fallbackTitle = program.startTimeHm,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    Surface(
-                        color = if (isLive) SmotrimLiveRed else Color(0xCC000000),
-                        shape = RoundedCornerShape(4.dp),
-                        modifier = Modifier.align(Alignment.TopStart).padding(3.dp),
+                    Box(
+                        modifier = Modifier
+                            .width(126.dp)
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(8.dp)),
                     ) {
-                        Text(
-                            text = if (dayLabel.isNotBlank()) "$dayLabel ${program.startTimeHm}" else program.startTimeHm,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.5.sp,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                        SmotrimAsyncImage(
+                            url = program.imageUrl,
+                            imageLoader = imageLoader,
+                            contentDescription = program.programName,
+                            fallbackTitle = program.startTimeHm,
+                            modifier = Modifier.fillMaxSize(),
                         )
+                        Surface(
+                            color = if (isLive) SmotrimLiveRed else Color(0xCC000000),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.align(Alignment.TopStart).padding(3.dp),
+                        ) {
+                            Text(
+                                text = if (dayLabel.isNotBlank()) "$dayLabel ${program.startTimeHm}" else program.startTimeHm,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                            )
+                        }
+                        if (watchProgress != null && watchProgress.progressFraction > 0.02f) {
+                            LinearProgressIndicator(
+                                progress = { watchProgress.progressFraction },
+                                color = SmotrimGold,
+                                trackColor = Color(0x66000000),
+                                modifier = Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomCenter),
+                            )
+                        }
                     }
-                    if (watchProgress != null && watchProgress.progressFraction > 0.02f) {
-                        LinearProgressIndicator(
-                            progress = { watchProgress.progressFraction },
-                            color = SmotrimGold,
-                            trackColor = Color(0x66000000),
-                            modifier = Modifier.fillMaxWidth().height(3.dp).align(Alignment.BottomCenter),
-                        )
-                    }
-                }
 
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = program.programName,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.5.sp,
-                        lineHeight = 18.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val meta = buildList {
-                        if (program.durationMinutes > 0) add("${program.durationMinutes} мин")
-                        if (program.genre.isNotBlank()) add(program.genre)
-                        if (program.ageRestriction.isNotBlank()) add(program.ageRestriction)
-                    }.joinToString(" • ")
-                    if (meta.isNotBlank()) {
-                        Text(meta, color = Color(0xFF8EA0BC), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (program.description.isNotBlank()) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = program.description,
-                            color = Color(0xFFB3C0D6),
-                            fontSize = 11.5.sp,
-                            maxLines = 1,
+                            text = program.programName,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.5.sp,
+                            lineHeight = 18.sp,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val meta = buildList {
+                            if (program.durationMinutes > 0) add("${program.durationMinutes} мин")
+                            if (program.genre.isNotBlank()) add(program.genre)
+                            if (program.ageRestriction.isNotBlank()) add(program.ageRestriction)
+                        }.joinToString(" • ")
+                        if (meta.isNotBlank()) {
+                            Text(meta, color = Color(0xFF8EA0BC), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (program.description.isNotBlank()) {
+                            Text(
+                                text = program.description,
+                                color = Color(0xFFB3C0D6),
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
 
@@ -1056,6 +1069,7 @@ private fun EpgProgramSlotCard(
                     isRadioChannel = isRadioChannel,
                     isCompact = true,
                     fillSpacer = false,
+                    primaryFocusRequester = focusRequester,
                     watchProgress = watchProgress,
                     downloadRecord = downloadRecord,
                     onPrimaryClick = onPrimaryClick,
@@ -1070,6 +1084,12 @@ private fun EpgProgramSlotCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .tvFocusHighlight(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onPrimaryClick)
+                        .padding(2.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1143,7 +1163,8 @@ private fun EpgProgramSlotCard(
                     isLive = isLive,
                     isRadioChannel = isRadioChannel,
                     isCompact = isCompactPhone,
-                    fillSpacer = true,
+                    fillSpacer = false,
+                    primaryFocusRequester = focusRequester,
                     watchProgress = watchProgress,
                     downloadRecord = downloadRecord,
                     onPrimaryClick = onPrimaryClick,
@@ -1163,6 +1184,7 @@ private fun EpgActionButtonsRow(
     isRadioChannel: Boolean,
     isCompact: Boolean,
     fillSpacer: Boolean,
+    primaryFocusRequester: FocusRequester?,
     watchProgress: WatchProgressRecord?,
     downloadRecord: LocalDownloadRecord?,
     onPrimaryClick: () -> Unit,
@@ -1170,6 +1192,14 @@ private fun EpgActionButtonsRow(
     onOpenBrand: (() -> Unit)?,
     onSearchOnPlatform: () -> Unit,
 ) {
+    val firstBtnMod = Modifier
+        .then(if (primaryFocusRequester != null) Modifier.focusRequester(primaryFocusRequester) else Modifier)
+        .tvFocusHighlight(RoundedCornerShape(20.dp))
+
+    // Strict requested button order inside every card:
+    // 1) Архив (or Эфир / Выпуски / Найти)
+    // 2) Цикл
+    // 3) Иконка дискеты без текста (Save to local storage)
     Row(
         modifier = if (fillSpacer) Modifier.fillMaxWidth() else Modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1184,18 +1214,17 @@ private fun EpgActionButtonsRow(
                         contentColor = SmotrimArchiveGreen,
                     ),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                    modifier = firstBtnMod,
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(3.dp))
                     val resumeMin = watchProgress?.positionMs?.let { (it / 60_000L).toInt() } ?: 0
                     Text(
-                        if (resumeMin > 0) "С $resumeMin мин" else "Архив HD",
+                        if (resumeMin > 0) "С $resumeMin мин" else "Архив",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                DownloadActionChip(downloadRecord = downloadRecord, onClick = onDownload)
             }
             program.hasAudioArchive -> {
                 Button(
@@ -1205,20 +1234,19 @@ private fun EpgActionButtonsRow(
                         contentColor = SmotrimArchiveGreen,
                     ),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                    modifier = firstBtnMod,
                 ) {
                     Icon(Icons.Filled.GraphicEq, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(3.dp))
-                    Text("Запись", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Архив", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                 }
-                DownloadActionChip(downloadRecord = downloadRecord, onClick = onDownload)
             }
             isLive -> {
                 Button(
                     onClick = onPrimaryClick,
                     colors = ButtonDefaults.buttonColors(containerColor = SmotrimLiveRed, contentColor = Color.White),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                    modifier = firstBtnMod,
                 ) {
                     Text(if (isRadioChannel) "● Слушать эфир" else "● Смотреть эфир", fontSize = 11.5.sp)
                 }
@@ -1228,12 +1256,12 @@ private fun EpgActionButtonsRow(
                     onClick = onOpenBrand,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
                     border = BorderStroke(1.dp, SmotrimCyan),
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                    modifier = firstBtnMod,
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = SmotrimCyan, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(3.dp))
                     Text(
-                        text = if (program.brandEpisodesCount == 1) "В каталоге" else "Выпуски (${program.brandEpisodesCount})",
+                        text = if (program.brandEpisodesCount == 1) "Цикл" else "Цикл (${program.brandEpisodesCount})",
                         color = SmotrimCyan,
                         fontSize = 11.5.sp,
                     )
@@ -1243,7 +1271,7 @@ private fun EpgActionButtonsRow(
                 OutlinedButton(
                     onClick = onSearchOnPlatform,
                     contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                    modifier = firstBtnMod,
                 ) {
                     Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(3.dp))
@@ -1252,17 +1280,24 @@ private fun EpgActionButtonsRow(
             }
         }
 
-        if (fillSpacer) {
-            Spacer(Modifier.weight(1f))
-        }
+        // 2) Цикл
         if (onOpenBrand != null && (program.hasArchiveVod || program.hasAudioArchive || isLive)) {
             OutlinedButton(
                 onClick = onOpenBrand,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 5.dp),
                 modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
             ) {
-                Text(if (isCompact) "Цикл ›" else "Все выпуски ›", fontSize = 11.sp)
+                Text("Цикл", fontSize = 11.5.sp)
             }
+        }
+
+        // 3) Floppy disk icon without text
+        if (program.hasArchiveVod || program.hasAudioArchive) {
+            DownloadActionChip(downloadRecord = downloadRecord, onClick = onDownload)
+        }
+
+        if (fillSpacer) {
+            Spacer(Modifier.weight(1f))
         }
     }
 }
