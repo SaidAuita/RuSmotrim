@@ -10,7 +10,26 @@
 
 ---
 
-## Скриншоты (Android)
+## Скриншоты
+
+### Windows 11 (x64)
+
+<table>
+  <tr>
+    <td align="center"><img src="img/windows/RuSmotrim_01.png" width="420" alt="Главная витрина Windows 11"/><br/><sub><b>Главная витрина, каналы и «Продолжить просмотр»</b></sub></td>
+    <td align="center"><img src="img/windows/RuSmotrim_02.png" width="420" alt="Глобальный поиск Windows 11"/><br/><sub><b>Глобальный поиск по всей платформе «Смотрим»</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="img/windows/RuSmotrim_03.png" width="420" alt="Эфир и 12-дневный архив Windows 11"/><br/><sub><b>Прямой эфир, 12-дневный архив и скачивание</b></sub></td>
+    <td align="center"><img src="img/windows/RuSmotrim_04.png" width="420" alt="Каталог проектов Windows 11"/><br/><sub><b>Каталог (~7 930 проектов, 11 рубрик)</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="img/windows/RuSmotrim_05.png" width="420" alt="Журнал История Windows 11"/><br/><sub><b>Журнал «История» по месяцам со статистикой</b></sub></td>
+    <td align="center"><img src="img/windows/RuSmotrim_06.png" width="420" alt="Настройки Windows 11"/><br/><sub><b>Фильтр регионов ГТРК, локальный носитель и Dune HD</b></sub></td>
+  </tr>
+</table>
+
+### Android (Смартфон)
 
 <table>
   <tr>
@@ -19,7 +38,7 @@
     <td align="center"><img src="img/03_live_epg.png" width="230" alt="Эфир и 12-дневный архив"/><br/><sub><b>Эфир, 12-дневный архив и скачивание</b></sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="img/04_catalog.png" width="230" alt="Каталог по рубрикам"/><br/><sub><b>Каталог (~7 900+ проектов)</b></sub></td>
+    <td align="center"><img src="img/04_catalog.png" width="230" alt="Каталог по рубрикам"/><br/><sub><b>Каталог (~7 930 проектов)</b></sub></td>
     <td align="center"><img src="img/05_history.png" width="230" alt="Журнал История"/><br/><sub><b>Журнал «История» по периодам</b></sub></td>
     <td align="center"><img src="img/06_settings.png" width="230" alt="Настройки и фильтр регионов"/><br/><sub><b>Фильтр регионов ГТРК и носитель</b></sub></td>
   </tr>
