@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="playlists" path="playlists/" />
+    <cache-path name="exports" path="exports/" />
+    <cache-path name="debug_logs" path="debug_logs/" />
+    <files-path name="internal_files" path="." />
+    <external-files-path name="ext_files" path="." />
+    <external-path name="ext_storage" path="." />
+</paths>

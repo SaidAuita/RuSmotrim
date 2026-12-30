@@ -1,0 +1,28 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path
+        android:fillColor="#0E1626"
+        android:pathData="M0,0h320v180h-320z" />
+    <path
+        android:fillColor="#16243D"
+        android:pathData="M12,12h296v156h-296z" />
+    <path
+        android:fillColor="#0091EA"
+        android:pathData="M88,50A40,40 0,1 1,48 90A40,40 0,0 1,88 50z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M76,70L76,110L110,90Z" />
+    <path
+        android:fillColor="#FFC107"
+        android:pathData="M120,56A7,7 0,1 1,113 63A7,7 0,0 1,120 56z" />
+    <!-- Stylized S / СМОТРИМ bars -->
+    <path
+        android:fillColor="#E8F1FF"
+        android:pathData="M150,68h118v12h-118zM150,90h94v10h-94z" />
+    <path
+        android:fillColor="#4FC3F7"
+        android:pathData="M150,110h72v7h-72z" />
+</vector>

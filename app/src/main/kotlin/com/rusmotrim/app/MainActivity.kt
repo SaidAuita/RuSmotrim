@@ -1,0 +1,832 @@
+package com.rusmotrim.app
+
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Bundle
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rusmotrim.app.data.download.PlatformStorageBridge
+import com.rusmotrim.app.data.model.FavoriteKind
+import com.rusmotrim.app.data.model.LocalDownloadStatus
+import com.rusmotrim.app.data.model.PlayableMediaItem
+import com.rusmotrim.app.data.model.PlaybackSession
+import com.rusmotrim.app.data.model.PlayerPreferenceMode
+import com.rusmotrim.app.data.model.SmotrimChannelGroup
+import com.rusmotrim.app.data.model.TvUiMode
+import com.rusmotrim.app.ui.PlaybackLaunchCommand
+import com.rusmotrim.app.ui.SmotrimViewModel
+import com.rusmotrim.app.ui.components.DownloadQualityPickerDialog
+import com.rusmotrim.app.ui.components.DuneMiniRemoteBar
+import com.rusmotrim.app.ui.components.PlaybackTargetBadgeButton
+import com.rusmotrim.app.ui.components.PlaybackTargetPickerDialog
+import com.rusmotrim.app.ui.player.ActiveExternalPlaybackMeta
+import com.rusmotrim.app.ui.player.ExternalPlayerBridge
+import com.rusmotrim.app.ui.player.VideoPlaybackBridge
+import com.rusmotrim.app.ui.player.VideoPlayerActivity
+import com.rusmotrim.app.ui.screens.BrandDetailOverlayScreen
+import com.rusmotrim.app.ui.screens.CatalogRubricsScreen
+import com.rusmotrim.app.ui.screens.GlobalSearchScreen
+import com.rusmotrim.app.ui.screens.HomeShowcaseScreen
+import com.rusmotrim.app.ui.screens.LiveTvAndArchiveScreen
+import com.rusmotrim.app.ui.screens.LocalDownloadsScreen
+import com.rusmotrim.app.ui.screens.MyShelfFavoritesScreen
+import com.rusmotrim.app.ui.screens.PersonDetailOverlayScreen
+import com.rusmotrim.app.ui.screens.ShelfSubTab
+import com.rusmotrim.app.ui.screens.SmotrimSettingsScreen
+import com.rusmotrim.app.ui.screens.WatchHistoryScreen
+import com.rusmotrim.app.ui.theme.LocalIsTvInterface
+import com.rusmotrim.app.ui.theme.RuSmotrimTheme
+import com.rusmotrim.app.ui.theme.SmotrimBgDark
+import com.rusmotrim.app.ui.theme.SmotrimCyan
+import com.rusmotrim.app.ui.theme.SmotrimSurfaceDark
+import com.rusmotrim.app.ui.tv.TvLampaSection
+import com.rusmotrim.app.ui.tv.TvLampaSidebar
+import com.rusmotrim.app.ui.tv.TvLampaTopBar
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
+
+private enum class MobileTab(val titleRu: String, val icon: ImageVector) {
+    HOME("Главная", Icons.Filled.Home),
+    SEARCH("Поиск", Icons.Filled.Search),
+    LIVE_TV("Эфир", Icons.Filled.LiveTv),
+    CATALOG("Каталог", Icons.Filled.VideoLibrary),
+    DOWNLOADS("Загрузки", Icons.Filled.Download),
+}
+
+enum class RemoteColorKey { RED, GREEN, YELLOW, BLUE }
+
+class MainActivity : ComponentActivity() {
+    private val remoteColorKeys = MutableSharedFlow<RemoteColorKey>(extraBufferCapacity = 4)
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val colorKey = when {
+            event.keyCode == KeyEvent.KEYCODE_PROG_RED || event.keyCode == KeyEvent.KEYCODE_F9 || event.scanCode == 398 -> RemoteColorKey.RED
+            event.keyCode == KeyEvent.KEYCODE_PROG_GREEN || event.keyCode == KeyEvent.KEYCODE_F10 || event.scanCode == 399 -> RemoteColorKey.GREEN
+            event.keyCode == KeyEvent.KEYCODE_PROG_YELLOW || event.keyCode == KeyEvent.KEYCODE_F11 || event.scanCode == 400 -> RemoteColorKey.YELLOW
+            event.keyCode == KeyEvent.KEYCODE_PROG_BLUE || event.keyCode == KeyEvent.KEYCODE_F12 || event.scanCode == 401 -> RemoteColorKey.BLUE
+            else -> null
+        }
+        if (colorKey != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                remoteColorKeys.tryEmit(colorKey)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            RuSmotrimTheme {
+                RuSmotrimAdaptiveRoot(remoteColorKeys = remoteColorKeys)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RuSmotrimAdaptiveRoot(
+    remoteColorKeys: SharedFlow<RemoteColorKey>? = null,
+    vm: SmotrimViewModel = viewModel(),
+) {
+    val context = LocalContext.current
+    val config = LocalConfiguration.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val settings by vm.settingsFlow.collectAsState()
+    val homeState by vm.homeState.collectAsState()
+    val searchState by vm.searchState.collectAsState()
+    val catalogState by vm.catalogState.collectAsState()
+    val tvState by vm.tvState.collectAsState()
+    val activeBrandDetail by vm.activeBrandDetailFlow.collectAsState()
+    val activePersonDetail by vm.personDetailFlow.collectAsState()
+    val downloadPicker by vm.downloadPickerFlow.collectAsState()
+    val downloads by vm.downloadsFlow.collectAsState()
+    val favorites by vm.favoritesFlow.collectAsState()
+    val watchlist by vm.watchlistFlow.collectAsState()
+    val watchHistory by vm.watchHistoryFlow.collectAsState()
+    val activeDuneSession by vm.activeDuneSessionFlow.collectAsState()
+    val isDiscoveringDune by vm.isDiscoveringDuneFlow.collectAsState()
+
+    val isSystemTv = remember(config) {
+        val uiType = config.uiMode and Configuration.UI_MODE_TYPE_MASK
+        uiType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    }
+    val useTvInterface = when (settings.tvUiMode) {
+        TvUiMode.TV -> true
+        TvUiMode.PHONE -> false
+        TvUiMode.AUTO -> isSystemTv
+    }
+
+    var mobileTab by rememberSaveable { mutableStateOf(MobileTab.HOME) }
+    var mobileOverlaySection by rememberSaveable { mutableStateOf<String?>(null) } // "HISTORY", "FAVORITES", "SETTINGS"
+    var tvSection by rememberSaveable { mutableStateOf(TvLampaSection.HOME) }
+    var tvSidebarOpen by rememberSaveable { mutableStateOf(false) }
+    var showTargetPicker by remember { mutableStateOf(false) }
+    var searchFocusTrigger by remember { mutableIntStateOf(0) }
+
+    val favoriteKeys = remember(favorites) { favorites.map { it.key }.toSet() }
+    val watchlistIds = remember(watchlist) { watchlist.map { it.workId }.toSet() }
+    val watchHistoryById = remember(watchHistory) { watchHistory.associateBy { it.workId } }
+    val downloadsByWorkId = remember(downloads) { downloads.associateBy { it.watchWorkId } }
+    val activeDownloadsCount = remember(downloads) {
+        downloads.count { it.status == LocalDownloadStatus.DOWNLOADING || it.status == LocalDownloadStatus.QUEUED }
+    }
+
+    val playbackTargets = remember(settings.dunePlayers) { settings.buildPlaybackTargets("Это устройство") }
+    val activePlaybackTarget = remember(settings.activePlaybackTargetId, settings.dunePlayers) {
+        settings.resolvedActivePlaybackTarget("Это устройство")
+    }
+    val downloadFolderLabel = remember(settings.customDownloadDirectoryPath, settings.customDownloadTreeUri) {
+        PlatformStorageBridge.resolvedDownloadDirectoryLabel(context, settings)
+    }
+
+    // External video player launcher (ViMu / MX / VLC) with automatic progress return on Back
+    var pendingExternalMeta by remember { mutableStateOf<ActiveExternalPlaybackMeta?>(null) }
+    val externalPlayerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { res ->
+        val meta = pendingExternalMeta
+        pendingExternalMeta = null
+        if (meta != null) {
+            ExternalPlayerBridge.extractReturnedPositionAndDurationMs(res.data)?.let { (posMs, durMs) ->
+                vm.savePlaybackProgress(meta.item, posMs, durMs)
+            }
+        }
+    }
+
+    fun launchExternalItem(item: PlayableMediaItem, forceVimu: Boolean) {
+        runCatching {
+            val intent = ExternalPlayerBridge.buildExternalPlayerIntent(context, item, forceVimu = forceVimu)
+            pendingExternalMeta = ActiveExternalPlaybackMeta(item)
+            externalPlayerLauncher.launch(intent)
+        }.onFailure {
+            vm.postMessage("Внешний видеоплеер не найден, открываю встроенный плеер")
+            val session = PlaybackSession(listOf(item), 0)
+            VideoPlaybackBridge.session = session
+            VideoPlaybackBridge.onSaveProgress = { itItem, pos, dur -> vm.savePlaybackProgress(itItem, pos, dur) }
+            VideoPlaybackBridge.onOpenInExternalPlayer = null
+            context.startActivity(Intent(context, VideoPlayerActivity::class.java))
+        }
+    }
+
+    fun launchBuiltInSession(session: PlaybackSession) {
+        // In AUTO mode on Android TV, if ViMu Media Player is installed, use ViMu seamlessly for VOD/Live video
+        val first = session.items.getOrNull(session.initialIndex)
+        if (settings.playerMode == PlayerPreferenceMode.AUTO &&
+            useTvInterface &&
+            first != null &&
+            !first.isAudio &&
+            ExternalPlayerBridge.findInstalledVimuPackage(context) != null
+        ) {
+            launchExternalItem(first, forceVimu = true)
+            return
+        }
+        VideoPlaybackBridge.session = session
+        VideoPlaybackBridge.onSaveProgress = { item, pos, dur -> vm.savePlaybackProgress(item, pos, dur) }
+        VideoPlaybackBridge.onOpenInExternalPlayer = { item -> launchExternalItem(item, forceVimu = false) }
+        context.startActivity(Intent(context, VideoPlayerActivity::class.java))
+    }
+
+    LaunchedEffect(Unit) {
+        vm.playbackCommands.collect { cmd ->
+            when (cmd) {
+                is PlaybackLaunchCommand.BuiltInPlayer -> launchBuiltInSession(cmd.session)
+                is PlaybackLaunchCommand.ExternalPlayer -> {
+                    val item = cmd.session.items.getOrNull(cmd.session.initialIndex) ?: return@collect
+                    launchExternalItem(item, forceVimu = cmd.forceVimu)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        vm.snackbarMessages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    // SAF Folder Picker for saving TV programs to phone / SD card / USB flash drive on Android TV
+    val safFolderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                context.contentResolver.takePersistableUriPermission(uri, flags)
+            }
+            vm.setCustomDownloadTreeUri(uri.toString())
+            vm.postMessage("Папка сохранения на носителе обновлена")
+        }
+    }
+
+    // JSON Backup Export & Import launchers
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val jsonBytes = vm.userDb.exportFullBackupJson(settings).toByteArray(Charsets.UTF_8)
+                context.contentResolver.openOutputStream(uri)?.use { it.write(jsonBytes) }
+                vm.postMessage("Резервная копия профиля сохранена")
+            }.onFailure { vm.postMessage("Ошибка сохранения резервной копии") }
+        }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val text = runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.readText()
+                }.getOrNull()
+                if (!text.isNullOrBlank()) {
+                    vm.userDb.importFullBackupJson(text) { newSettings ->
+                        vm.settingsRepo.update { newSettings }
+                    }.onSuccess {
+                        vm.refreshChannelsList()
+                        vm.refreshHomeShelves()
+                        vm.postMessage("Профиль успешно импортирован")
+                    }.onFailure {
+                        vm.postMessage("Некорректный JSON-файл профиля")
+                    }
+                }
+            }
+        }
+    }
+
+    // Color remote keys on Android TV / Dune Remote R3
+    LaunchedEffect(remoteColorKeys) {
+        remoteColorKeys?.collect { key ->
+            when (key) {
+                RemoteColorKey.BLUE -> {
+                    vm.closeAllOverlays()
+                    if (useTvInterface) tvSection = TvLampaSection.SEARCH else mobileTab = MobileTab.SEARCH
+                    searchFocusTrigger++
+                }
+                RemoteColorKey.GREEN -> {
+                    vm.closeAllOverlays()
+                    if (useTvInterface) tvSection = TvLampaSection.LIVE_TV else mobileTab = MobileTab.LIVE_TV
+                }
+                RemoteColorKey.YELLOW -> {
+                    vm.closeAllOverlays()
+                    if (useTvInterface) tvSection = TvLampaSection.DOWNLOADS else mobileTab = MobileTab.DOWNLOADS
+                }
+                RemoteColorKey.RED -> {
+                    if (useTvInterface) tvSidebarOpen = !tvSidebarOpen
+                }
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalIsTvInterface provides useTvInterface) {
+        Scaffold(
+            containerColor = SmotrimBgDark,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                if (!useTvInterface) {
+                    BoxWithConstraints {
+                        if (maxWidth < 600.dp && activeBrandDetail == null && activePersonDetail == null) {
+                            val density = LocalDensity.current
+                            val fixedLabelSp = with(density) { 10.5.dp.toSp() }
+                            NavigationBar(
+                                containerColor = SmotrimSurfaceDark,
+                                modifier = Modifier.navigationBarsPadding(),
+                            ) {
+                                MobileTab.entries.forEach { tab ->
+                                    NavigationBarItem(
+                                        selected = mobileOverlaySection == null && mobileTab == tab,
+                                        onClick = {
+                                            mobileOverlaySection = null
+                                            mobileTab = tab
+                                        },
+                                        icon = {
+                                            if (tab == MobileTab.DOWNLOADS && activeDownloadsCount > 0) {
+                                                BadgedBox(badge = { Badge { Text("$activeDownloadsCount") } }) {
+                                                    Icon(tab.icon, contentDescription = tab.titleRu)
+                                                }
+                                            } else {
+                                                Icon(tab.icon, contentDescription = tab.titleRu)
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tab.titleRu,
+                                                fontSize = fixedLabelSp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                @Composable
+                fun RenderMainBody(
+                    openGlobalSearch: () -> Unit,
+                    openLiveChannelId: (Int) -> Unit,
+                    openCatalog: () -> Unit,
+                    currentKey: String,
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        activeDuneSession?.let { duneSess ->
+                            DuneMiniRemoteBar(
+                                session = duneSess,
+                                onSendKey = vm::sendDuneKey,
+                                onStop = vm::stopDuneSession,
+                            )
+                        }
+                        Box(modifier = Modifier.weight(1f)) {
+                            when (currentKey) {
+                                "HOME" -> HomeShowcaseScreen(
+                                    state = homeState,
+                                    watchHistory = watchHistory,
+                                    favoriteKeys = favoriteKeys,
+                                    imageLoader = vm.imageLoader,
+                                    onRefresh = { vm.refreshHomeShelves(silentIfCached = false) },
+                                    onOpenGlobalSearch = openGlobalSearch,
+                                    onOpenChannel = { openLiveChannelId(it.channelId) },
+                                    onOpenBrand = { vm.openBrandDetail(it.brandId, it) },
+                                    onToggleFavoriteBrand = vm::toggleFavoriteBrand,
+                                    onOpenCategoryInCatalog = { cat ->
+                                        vm.loadCatalogCategory(cat)
+                                        openCatalog()
+                                    },
+                                    onResumeHistory = vm::resumeFromWatchHistory,
+                                )
+                                "SEARCH" -> GlobalSearchScreen(
+                                    state = searchState,
+                                    hideRegionalContent = settings.hideRegionalContent,
+                                    recentQueries = settings.recentSearchQueries,
+                                    favoriteKeys = favoriteKeys,
+                                    watchlistIds = watchlistIds,
+                                    watchHistoryById = watchHistoryById,
+                                    downloadsByWorkId = downloadsByWorkId,
+                                    imageLoader = vm.imageLoader,
+                                    focusSearchTrigger = searchFocusTrigger,
+                                    onQueryChange = { vm.updateSearchQuery(it) },
+                                    onSubmitSearch = { vm.submitGlobalSearch(it) },
+                                    onClearRecentQueries = vm::clearRecentSearches,
+                                    onSelectSection = vm::selectSearchSection,
+                                    onSelectChannelFilter = vm::selectSearchChannelFilter,
+                                    onOpenBrand = { vm.openBrandDetail(it.brandId, it) },
+                                    onToggleFavoriteBrand = vm::toggleFavoriteBrand,
+                                    onPlayEpisode = { vm.playEpisodeCard(it) },
+                                    onDownloadEpisode = { vm.requestDownloadEpisode(it) },
+                                    onToggleWatchlistEpisode = vm::toggleWatchlistEpisode,
+                                    onPlayPlot = { vm.playPlotCard(it) },
+                                    onDownloadPlot = { plot ->
+                                        plot.vodPublicId?.let { vm.requestDownloadVideo(it, plot.displayFullTitle, plot.imageUrl) }
+                                    },
+                                    onOpenPerson = { vm.openPersonDetail(it.personId, it) },
+                                    onOpenChannel = { openLiveChannelId(it.channelId) },
+                                )
+                                "LIVE_TV", "RADIO" -> LiveTvAndArchiveScreen(
+                                    state = tvState,
+                                    hideRegionalContent = settings.hideRegionalContent,
+                                    favoriteKeys = favoriteKeys,
+                                    watchlistIds = watchlistIds,
+                                    watchHistoryById = watchHistoryById,
+                                    downloadsByWorkId = downloadsByWorkId,
+                                    imageLoader = vm.imageLoader,
+                                    onSelectGroup = vm::selectChannelGroup,
+                                    onSelectChannel = { vm.selectLiveChannel(it) },
+                                    onSelectSubMode = vm::selectChannelSubMode,
+                                    onRefreshChannel = { vm.selectLiveChannel(tvState.selectedChannelId, forceReload = true) },
+                                    onSelectDate = vm::selectEpgDate,
+                                    onEpgFilterChange = vm::updateEpgFilterQuery,
+                                    onPlayLive = { vm.playLiveChannel(forceExternal = it) },
+                                    onPlayArchiveVod = { pid, title, sub, img, bid, restart ->
+                                        vm.playVideoVod(pid, title, sub, img, bid, forceRestart = restart)
+                                    },
+                                    onPlayArchiveAudio = { pid, directUrl, title, sub, img, bid ->
+                                        vm.playAudioVod(pid, directUrl, title, sub, img, bid)
+                                    },
+                                    onDownloadArchiveVod = { pid, title, img ->
+                                        vm.requestDownloadVideo(pid, title, img)
+                                    },
+                                    onDownloadArchiveAudio = { pid, directUrl, bid, btitle, title, img ->
+                                        vm.requestDownloadAudio(pid, directUrl, bid, btitle, title, img)
+                                    },
+                                    onPlayEpisodeCard = { vm.playEpisodeCard(it) },
+                                    onDownloadEpisodeCard = { vm.requestDownloadEpisode(it) },
+                                    onToggleWatchlistEpisode = vm::toggleWatchlistEpisode,
+                                    onOpenBrand = { vm.openBrandDetail(it.brandId, it) },
+                                    onSearchProgramOnPlatform = { queryTitle ->
+                                        openGlobalSearch()
+                                        vm.submitGlobalSearch(queryTitle)
+                                    },
+                                    onToggleFavoriteChannel = vm::toggleFavoriteChannel,
+                                )
+                                "CATALOG" -> CatalogRubricsScreen(
+                                    state = catalogState,
+                                    favoriteKeys = favoriteKeys,
+                                    imageLoader = vm.imageLoader,
+                                    onSelectCategory = vm::loadCatalogCategory,
+                                    onLoadMore = vm::loadMoreCatalogBrands,
+                                    onOpenBrand = { vm.openBrandDetail(it.brandId, it) },
+                                    onToggleFavoriteBrand = vm::toggleFavoriteBrand,
+                                )
+                                "DOWNLOADS" -> LocalDownloadsScreen(
+                                    downloads = downloads,
+                                    downloadFolderLabel = downloadFolderLabel,
+                                    imageLoader = vm.imageLoader,
+                                    onPickDownloadFolder = { runCatching { safFolderLauncher.launch(null) } },
+                                    onPlayDownload = { vm.playLocalDownload(it) },
+                                    onPauseDownload = vm.downloadManager::pauseDownload,
+                                    onResumeDownload = vm.downloadManager::resumeDownload,
+                                    onDeleteDownload = { vm.downloadManager.deleteDownload(it, true) },
+                                )
+                                "FAVORITES", "WATCHLIST" -> MyShelfFavoritesScreen(
+                                    initialTab = if (currentKey == "WATCHLIST") ShelfSubTab.WATCHLIST else ShelfSubTab.FAVORITES,
+                                    favorites = favorites,
+                                    watchlist = watchlist,
+                                    imageLoader = vm.imageLoader,
+                                    onOpenFavorite = { fav ->
+                                        when (fav.kind) {
+                                            FavoriteKind.BRAND -> vm.openBrandDetail(fav.entityId)
+                                            FavoriteKind.CHANNEL -> openLiveChannelId(fav.entityId)
+                                            FavoriteKind.PERSON -> vm.openPersonDetail(fav.entityId)
+                                        }
+                                    },
+                                    onRemoveFavorite = { scope.launch { vm.userDb.toggleFavorite(it) } },
+                                    onPlayWatchlist = { wl ->
+                                        if (wl.publicId != null && wl.publicId > 0L) {
+                                            if (wl.isAudio) vm.playAudioVod(wl.publicId, fallbackTitle = wl.title, posterUrl = wl.imageUrl)
+                                            else vm.playVideoVod(wl.publicId, fallbackTitle = wl.title, posterUrl = wl.imageUrl, brandId = wl.brandId)
+                                        } else if (wl.brandId != null) {
+                                            vm.openBrandDetail(wl.brandId)
+                                        }
+                                    },
+                                    onRemoveWatchlist = { scope.launch { vm.userDb.toggleWatchlist(it) } },
+                                )
+                                "HISTORY" -> WatchHistoryScreen(
+                                    watchHistory = watchHistory,
+                                    downloadsByWorkId = downloadsByWorkId,
+                                    imageLoader = vm.imageLoader,
+                                    onResume = { vm.resumeFromWatchHistory(it, forceRestart = false) },
+                                    onPlayFromStart = { vm.resumeFromWatchHistory(it, forceRestart = true) },
+                                    onOpenBrand = { bid, title, img ->
+                                        vm.openBrandDetail(
+                                            bid,
+                                            com.rusmotrim.app.data.model.SmotrimBrandCard(brandId = bid, title = title, imageUrl = img),
+                                        )
+                                    },
+                                    onDownloadItem = vm::requestDownloadFromHistory,
+                                    onMarkCompleted = vm::markHistoryItemCompleted,
+                                    onDeleteItem = { scope.launch { vm.userDb.deleteWatchHistoryItem(it) } },
+                                    onDeletePeriodRange = vm::deleteHistoryRange,
+                                    onDeleteOlderThanThreeMonths = vm::deleteHistoryOlderThan,
+                                    onClearAllHistory = { scope.launch { vm.userDb.clearWatchHistory() } },
+                                )
+                                "SETTINGS" -> SmotrimSettingsScreen(
+                                    settings = settings,
+                                    downloadFolderLabel = downloadFolderLabel,
+                                    isDiscoveringDune = isDiscoveringDune,
+                                    onToggleHideRegional = vm::setHideRegionalContent,
+                                    onSelectTvUiMode = vm::setTvUiMode,
+                                    onSelectPlayerMode = vm::setPlayerMode,
+                                    onSelectStreamQuality = vm::setPreferredStreamQuality,
+                                    onSelectDownloadQuality = vm::setPreferredDownloadQuality,
+                                    onToggleOrganizeDownloadsByBrand = vm::setOrganizeDownloadsByBrand,
+                                    onPickDownloadFolder = { runCatching { safFolderLauncher.launch(null) } },
+                                    onSetCustomDownloadPath = vm::setCustomDownloadDirectoryPath,
+                                    onResetDownloadFolder = { vm.setCustomDownloadDirectoryPath("") },
+                                    onDiscoverDune = vm::discoverDunePlayers,
+                                    onAddManualDune = vm::addManualDunePlayer,
+                                    onRemoveDune = vm::removeDunePlayer,
+                                    onExportBackup = { runCatching { exportBackupLauncher.launch("rusmotrim-backup.json") } },
+                                    onImportBackup = { runCatching { importBackupLauncher.launch(arrayOf("application/json", "*/*")) } },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (useTvInterface) {
+                    BackHandler(enabled = tvSidebarOpen) { tvSidebarOpen = false }
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        TvLampaTopBar(
+                            currentSection = tvSection,
+                            activePlaybackTarget = activePlaybackTarget,
+                            activeDownloadsCount = activeDownloadsCount,
+                            alwaysOpenSidebar = false,
+                            onToggleSidebar = { tvSidebarOpen = !tvSidebarOpen },
+                            onOpenSearch = {
+                                tvSection = TvLampaSection.SEARCH
+                                searchFocusTrigger++
+                            },
+                            onOpenPlaybackTargets = { showTargetPicker = true },
+                            onOpenSettings = { tvSection = TvLampaSection.SETTINGS },
+                        )
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            TvLampaSidebar(
+                                currentSection = tvSection,
+                                isOpen = tvSidebarOpen,
+                                alwaysOpen = false,
+                                onSelectSection = { sec ->
+                                    tvSection = sec
+                                    tvSidebarOpen = false
+                                    if (sec == TvLampaSection.RADIO) {
+                                        vm.selectChannelGroup(SmotrimChannelGroup.RADIO)
+                                        vm.selectLiveChannel(200)
+                                    } else if (sec == TvLampaSection.LIVE_TV && tvState.channelGroup == SmotrimChannelGroup.RADIO) {
+                                        vm.selectChannelGroup(SmotrimChannelGroup.ALL)
+                                    }
+                                },
+                            )
+                            Box(modifier = Modifier.weight(1f)) {
+                                RenderMainBody(
+                                    openGlobalSearch = {
+                                        tvSection = TvLampaSection.SEARCH
+                                        searchFocusTrigger++
+                                    },
+                                    openLiveChannelId = { cid ->
+                                        vm.selectLiveChannel(cid)
+                                        tvSection = TvLampaSection.LIVE_TV
+                                    },
+                                    openCatalog = { tvSection = TvLampaSection.CATALOG },
+                                    currentKey = tvSection.name,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val isTabletWide = maxWidth >= 600.dp
+                        BackHandler(enabled = mobileOverlaySection != null) { mobileOverlaySection = null }
+
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            if (isTabletWide) {
+                                NavigationRail(containerColor = SmotrimSurfaceDark) {
+                                    MobileTab.entries.forEach { tab ->
+                                        NavigationRailItem(
+                                            selected = mobileOverlaySection == null && mobileTab == tab,
+                                            onClick = {
+                                                mobileOverlaySection = null
+                                                mobileTab = tab
+                                            },
+                                            icon = { Icon(tab.icon, contentDescription = tab.titleRu) },
+                                            label = { Text(tab.titleRu, fontSize = 11.sp) },
+                                        )
+                                    }
+                                    NavigationRailItem(
+                                        selected = mobileOverlaySection == "HISTORY",
+                                        onClick = { mobileOverlaySection = "HISTORY" },
+                                        icon = { Icon(Icons.Filled.History, contentDescription = "История") },
+                                        label = { Text("История", fontSize = 11.sp) },
+                                    )
+                                    NavigationRailItem(
+                                        selected = mobileOverlaySection == "FAVORITES",
+                                        onClick = { mobileOverlaySection = "FAVORITES" },
+                                        icon = { Icon(Icons.Filled.Star, contentDescription = "Избранное") },
+                                        label = { Text("Избранное", fontSize = 11.sp) },
+                                    )
+                                    NavigationRailItem(
+                                        selected = mobileOverlaySection == "SETTINGS",
+                                        onClick = { mobileOverlaySection = "SETTINGS" },
+                                        icon = { Icon(Icons.Filled.Settings, contentDescription = "Настройки") },
+                                        label = { Text("Настройки", fontSize = 11.sp) },
+                                    )
+                                }
+                            }
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                // Compact 1-line Mobile/Tablet Top Bar with 1-tap History & Favorites buttons
+                                val topBarTitle = if (isTabletWide) {
+                                    when (mobileOverlaySection) {
+                                        "HISTORY" -> "RuSmotrim • История"
+                                        "FAVORITES" -> "RuSmotrim • Избранное"
+                                        "SETTINGS" -> "RuSmotrim • Настройки"
+                                        else -> "RuSmotrim • ${mobileTab.titleRu}"
+                                    }
+                                } else {
+                                    when (mobileOverlaySection) {
+                                        "HISTORY" -> "История"
+                                        "FAVORITES" -> "Избранное"
+                                        "SETTINGS" -> "Настройки"
+                                        else -> mobileTab.titleRu
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(SmotrimSurfaceDark)
+                                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = topBarTitle,
+                                        fontWeight = FontWeight.Bold,
+                                        color = SmotrimCyan,
+                                        fontSize = 15.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        PlaybackTargetBadgeButton(
+                                            target = activePlaybackTarget,
+                                            onClick = { showTargetPicker = true },
+                                            compactMobile = !isTabletWide,
+                                        )
+                                        if (!isTabletWide) {
+                                            IconButton(
+                                                onClick = {
+                                                    mobileOverlaySection = if (mobileOverlaySection == "HISTORY") null else "HISTORY"
+                                                },
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.History,
+                                                    contentDescription = "История просмотра",
+                                                    tint = if (mobileOverlaySection == "HISTORY") SmotrimCyan else Color(0xFFB3C0D6),
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    mobileOverlaySection = if (mobileOverlaySection == "FAVORITES") null else "FAVORITES"
+                                                },
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.Star,
+                                                    contentDescription = "Избранное и Позже",
+                                                    tint = if (mobileOverlaySection == "FAVORITES") SmotrimCyan else Color(0xFFB3C0D6),
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    mobileOverlaySection = if (mobileOverlaySection == "SETTINGS") null else "SETTINGS"
+                                                },
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.Settings,
+                                                    contentDescription = "Настройки",
+                                                    tint = if (mobileOverlaySection == "SETTINGS") SmotrimCyan else Color(0xFFB3C0D6),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Box(modifier = Modifier.weight(1f)) {
+                                    val key = mobileOverlaySection ?: mobileTab.name
+                                    RenderMainBody(
+                                        openGlobalSearch = {
+                                            mobileOverlaySection = null
+                                            mobileTab = MobileTab.SEARCH
+                                            searchFocusTrigger++
+                                        },
+                                        openLiveChannelId = { cid ->
+                                            mobileOverlaySection = null
+                                            vm.selectLiveChannel(cid)
+                                            mobileTab = MobileTab.LIVE_TV
+                                        },
+                                        openCatalog = {
+                                            mobileOverlaySection = null
+                                            mobileTab = MobileTab.CATALOG
+                                        },
+                                        currentKey = key,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Detail Overlays (Brand -> Person)
+                activeBrandDetail?.let { bd ->
+                    BrandDetailOverlayScreen(
+                        state = bd,
+                        favoriteKeys = favoriteKeys,
+                        watchlistIds = watchlistIds,
+                        watchHistoryById = watchHistoryById,
+                        downloadsByWorkId = downloadsByWorkId,
+                        imageLoader = vm.imageLoader,
+                        onBack = { vm.popBrandDetail() },
+                        onToggleFavorite = vm::toggleFavoriteBrand,
+                        onSelectSeason = vm::selectBrandSeason,
+                        onEpisodeSearchChange = vm::updateBrandEpisodeSearch,
+                        onLoadMoreEpisodes = vm::loadMoreBrandEpisodes,
+                        onPlayEpisode = { vm.playEpisodeCard(it) },
+                        onDownloadEpisode = { vm.requestDownloadEpisode(it) },
+                        onToggleWatchlistEpisode = vm::toggleWatchlistEpisode,
+                        onOpenPerson = { vm.openPersonDetail(it.personId, it) },
+                        onOpenSimilarBrand = { vm.openBrandDetail(it.brandId, it) },
+                    )
+                }
+
+                activePersonDetail?.let { pd ->
+                    PersonDetailOverlayScreen(
+                        state = pd,
+                        favoriteKeys = favoriteKeys,
+                        imageLoader = vm.imageLoader,
+                        onBack = { vm.closePersonDetail() },
+                        onToggleFavorite = vm::toggleFavoritePerson,
+                        onOpenBrand = { card ->
+                            vm.closePersonDetail()
+                            vm.openBrandDetail(card.brandId, card)
+                        },
+                    )
+                }
+
+                downloadPicker?.let { dlg ->
+                    DownloadQualityPickerDialog(
+                        state = dlg,
+                        downloadFolderLabel = downloadFolderLabel,
+                        onSelectLink = vm::confirmDownloadQuality,
+                        onDismiss = vm::dismissDownloadPicker,
+                    )
+                }
+
+                if (showTargetPicker) {
+                    PlaybackTargetPickerDialog(
+                        targets = playbackTargets,
+                        activeTargetId = activePlaybackTarget.id,
+                        onSelect = vm::setActivePlaybackTarget,
+                        onDiscoverDune = vm::discoverDunePlayers,
+                        isDiscovering = isDiscoveringDune,
+                        onDismiss = { showTargetPicker = false },
+                    )
+                }
+            }
+        }
+    }
+}

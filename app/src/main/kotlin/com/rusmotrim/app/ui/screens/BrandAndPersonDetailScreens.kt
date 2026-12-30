@@ -1,0 +1,521 @@
+package com.rusmotrim.app.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
+import com.rusmotrim.app.data.model.LocalDownloadRecord
+import com.rusmotrim.app.data.model.SmotrimBrandCard
+import com.rusmotrim.app.data.model.SmotrimEpisodeCard
+import com.rusmotrim.app.data.model.SmotrimPersonCard
+import com.rusmotrim.app.data.model.WatchProgressRecord
+import com.rusmotrim.app.ui.BrandDetailUiState
+import com.rusmotrim.app.ui.PersonDetailUiState
+import com.rusmotrim.app.ui.components.SmotrimAsyncImage
+import com.rusmotrim.app.ui.components.SmotrimBrandCardView
+import com.rusmotrim.app.ui.components.SmotrimEpisodeRowCard
+import com.rusmotrim.app.ui.components.SmotrimPersonChipCard
+import com.rusmotrim.app.ui.theme.SmotrimBgDark
+import com.rusmotrim.app.ui.theme.SmotrimCyan
+import com.rusmotrim.app.ui.theme.SmotrimGold
+import com.rusmotrim.app.ui.theme.SmotrimImdbYellow
+import com.rusmotrim.app.ui.theme.SmotrimKpOrange
+import com.rusmotrim.app.ui.theme.SmotrimSurfaceDark
+import com.rusmotrim.app.ui.theme.SmotrimSurfaceVariant
+import com.rusmotrim.app.ui.theme.TvSafeSearchField
+import com.rusmotrim.app.ui.theme.tvFocusHighlight
+import com.rusmotrim.app.ui.theme.tvNoSelfFocus
+
+@Composable
+fun BrandDetailOverlayScreen(
+    state: BrandDetailUiState,
+    favoriteKeys: Set<String>,
+    watchlistIds: Set<String>,
+    watchHistoryById: Map<String, WatchProgressRecord>,
+    downloadsByWorkId: Map<String, LocalDownloadRecord>,
+    imageLoader: ImageLoader,
+    onBack: () -> Unit,
+    onToggleFavorite: (SmotrimBrandCard) -> Unit,
+    onSelectSeason: (Int?) -> Unit,
+    onEpisodeSearchChange: (String) -> Unit,
+    onLoadMoreEpisodes: () -> Unit,
+    onPlayEpisode: (SmotrimEpisodeCard) -> Unit,
+    onDownloadEpisode: (SmotrimEpisodeCard) -> Unit,
+    onToggleWatchlistEpisode: (SmotrimEpisodeCard) -> Unit,
+    onOpenPerson: (SmotrimPersonCard) -> Unit,
+    onOpenSimilarBrand: (SmotrimBrandCard) -> Unit,
+) {
+    BackHandler(onBack = onBack)
+
+    val card = state.detail?.card ?: state.fallbackCard
+    val isFav = card != null && ("brand:${card.brandId}" in favoriteKeys)
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SmotrimBgDark),
+    ) {
+        val isCompactPhone = maxWidth < 600.dp
+        val pad = if (isCompactPhone) 12.dp else 20.dp
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SmotrimSurfaceDark)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.tvFocusHighlight(CircleShape),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                }
+                Text(
+                    text = card?.title ?: "Проект Смотрим",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (card != null) {
+                    IconButton(
+                        onClick = { onToggleFavorite(card) },
+                        modifier = Modifier.tvFocusHighlight(CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                            contentDescription = "В Избранное",
+                            tint = if (isFav) SmotrimGold else Color(0xFFB3C0D6),
+                        )
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
+                contentPadding = PaddingValues(horizontal = pad, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // Hero Metadata Block
+                if (card != null) {
+                    item(key = "hero_info") {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (isCompactPhone) {
+                                SmotrimAsyncImage(
+                                    url = card.imageUrl ?: card.posterUrl,
+                                    imageLoader = imageLoader,
+                                    contentDescription = card.title,
+                                    fallbackTitle = card.title,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(16f / 9f)
+                                        .clip(RoundedCornerShape(12.dp)),
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                if (!isCompactPhone) {
+                                    SmotrimAsyncImage(
+                                        url = card.imageUrl ?: card.posterUrl,
+                                        imageLoader = imageLoader,
+                                        contentDescription = card.title,
+                                        fallbackTitle = card.title,
+                                        modifier = Modifier
+                                            .width(260.dp)
+                                            .aspectRatio(16f / 10f)
+                                            .clip(RoundedCornerShape(12.dp)),
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (card.typeName.isNotBlank()) {
+                                            Surface(color = Color(0xFF0A3958), shape = RoundedCornerShape(6.dp)) {
+                                                Text(
+                                                    card.typeName,
+                                                    color = SmotrimCyan,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                )
+                                            }
+                                        }
+                                        card.ratingKp?.let { kp ->
+                                            Text(String.format("КП %.1f", kp), color = SmotrimKpOrange, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        }
+                                        card.ratingImdb?.let { im ->
+                                            Text(String.format("IMDb %.1f", im), color = SmotrimImdbYellow, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        }
+                                        if (card.ageRestriction.isNotBlank()) {
+                                            Text(card.ageRestriction, color = Color(0xFF9EB1CE), fontSize = 12.sp)
+                                        }
+                                    }
+
+                                    val metaLine = buildList {
+                                        if (card.yearLabel.isNotBlank()) add(card.yearLabel)
+                                        state.detail?.countries?.takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
+                                        state.detail?.genres?.takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
+                                        card.channels.firstOrNull()?.title?.takeIf { it.isNotBlank() }?.let(::add)
+                                    }.joinToString(" • ")
+                                    if (metaLine.isNotBlank()) {
+                                        Text(metaLine, color = Color(0xFF9EB1CE), fontSize = 12.5.sp)
+                                    }
+
+                                    if (card.description.isNotBlank()) {
+                                        Text(
+                                            text = card.description,
+                                            color = Color(0xFFD5E1F2),
+                                            fontSize = 13.5.sp,
+                                            lineHeight = 19.sp,
+                                        )
+                                    }
+
+                                    val firstPlayable = state.episodes.firstOrNull { it.hasPlayableMedia }
+                                    if (firstPlayable != null) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Button(
+                                                onClick = { onPlayEpisode(firstPlayable) },
+                                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                                            ) {
+                                                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(if (state.episodes.size == 1) "Смотреть" else "Смотреть выпуск")
+                                            }
+                                            OutlinedButton(
+                                                onClick = { onDownloadEpisode(firstPlayable) },
+                                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                                            ) {
+                                                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("На носитель")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Seasons selector (for multi-season series & shows)
+                val seasons = state.detail?.seasons.orEmpty()
+                if (seasons.size > 1) {
+                    item(key = "seasons_strip") {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            item(key = "season_all") {
+                                FilterChip(
+                                    selected = state.selectedSeasonId == null,
+                                    onClick = { onSelectSeason(null) },
+                                    label = { Text("Все сезоны") },
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                )
+                            }
+                            items(seasons, key = { it.seasonId }) { season ->
+                                FilterChip(
+                                    selected = state.selectedSeasonId == season.seasonId,
+                                    onClick = { onSelectSeason(season.seasonId) },
+                                    label = { Text(season.displayTitle) },
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Cast / Hosts strip
+                val persons = state.detail?.persons.orEmpty()
+                if (persons.isNotEmpty()) {
+                    item(key = "persons_strip") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Участники, ведущие и актёры", fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(persons, key = { it.personId }) { per ->
+                                    SmotrimPersonChipCard(
+                                        person = per,
+                                        imageLoader = imageLoader,
+                                        onClick = { onOpenPerson(per) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Episodes Header + Inline Episode Search
+                item(key = "episodes_header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Выпуски и серии" + if (state.totalEpisodes > 0) " (${state.totalEpisodes})" else "",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                            )
+                        }
+                        if (state.totalEpisodes > 6 || state.episodeSearchQuery.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TvSafeSearchField(
+                                    value = state.episodeSearchQuery,
+                                    onValueChange = onEpisodeSearchChange,
+                                    onSubmit = {},
+                                    placeholder = "Поиск выпуска внутри «${card?.title.orEmpty()}»…",
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (state.episodeSearchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { onEpisodeSearchChange("") }) {
+                                        Icon(Icons.Filled.Clear, contentDescription = "Очистить")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (state.isLoadingEpisodes && state.episodes.isEmpty()) {
+                    item(key = "ep_loading") {
+                        Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = SmotrimCyan)
+                        }
+                    }
+                } else {
+                    itemsIndexed(state.episodes, key = { _, ep -> ep.episodeId }) { idx, ep ->
+                        if (idx >= state.episodes.size - 6 && state.hasMoreEpisodes && !state.isLoadingEpisodes) {
+                            LaunchedEffect(state.episodes.size) { onLoadMoreEpisodes() }
+                        }
+                        val wId = ep.watchWorkId
+                        SmotrimEpisodeRowCard(
+                            episode = ep,
+                            imageLoader = imageLoader,
+                            watchProgress = wId?.let(watchHistoryById::get),
+                            downloadRecord = wId?.let(downloadsByWorkId::get),
+                            isInWatchlist = wId != null && wId in watchlistIds,
+                            onPlay = { onPlayEpisode(ep) },
+                            onDownload = { onDownloadEpisode(ep) },
+                            onToggleWatchlist = { onToggleWatchlistEpisode(ep) },
+                            compactMobile = isCompactPhone,
+                        )
+                    }
+                }
+
+                // Similar Projects
+                val similar = state.detail?.similarBrands.orEmpty()
+                if (similar.isNotEmpty()) {
+                    item(key = "similar_brands") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Spacer(Modifier.height(6.dp))
+                            Text("Похожие проекты на «Смотрим»", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(similar, key = { it.brandId }) { sim ->
+                                    SmotrimBrandCardView(
+                                        brand = sim,
+                                        imageLoader = imageLoader,
+                                        isFavorite = "brand:${sim.brandId}" in favoriteKeys,
+                                        onClick = { onOpenSimilarBrand(sim) },
+                                        modifier = Modifier.width(if (isCompactPhone) 200.dp else 240.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PersonDetailOverlayScreen(
+    state: PersonDetailUiState,
+    favoriteKeys: Set<String>,
+    imageLoader: ImageLoader,
+    onBack: () -> Unit,
+    onToggleFavorite: (SmotrimPersonCard) -> Unit,
+    onOpenBrand: (SmotrimBrandCard) -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    val person = state.person
+    val isFav = person != null && ("person:${person.personId}" in favoriteKeys)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SmotrimBgDark),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SmotrimSurfaceDark)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+            }
+            Text(
+                text = person?.fullName ?: "Персона",
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (person != null) {
+                IconButton(onClick = { onToggleFavorite(person) }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                    Icon(
+                        if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        contentDescription = "В Избранное",
+                        tint = if (isFav) SmotrimGold else Color(0xFFB3C0D6),
+                    )
+                }
+            }
+        }
+
+        if (state.isLoading && person == null) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = SmotrimCyan)
+            }
+        } else if (person != null) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                item(key = "person_bio") {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        if (!person.avatarUrl.isNullOrBlank()) {
+                            SmotrimAsyncImage(
+                                url = person.avatarUrl,
+                                imageLoader = imageLoader,
+                                contentDescription = person.fullName,
+                                fallbackTitle = person.fullName,
+                                modifier = Modifier.size(96.dp).clip(CircleShape),
+                            )
+                        } else {
+                            Surface(shape = CircleShape, color = SmotrimSurfaceVariant, modifier = Modifier.size(96.dp)) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.Person, contentDescription = null, tint = SmotrimCyan, modifier = Modifier.size(44.dp))
+                                }
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(person.fullName, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                            if (person.activity.isNotBlank()) {
+                                Text(person.activity, color = SmotrimCyan, fontSize = 13.sp)
+                            }
+                            if (person.bio.isNotBlank()) {
+                                Text(person.bio, color = Color(0xFFD5E1F2), fontSize = 13.5.sp, lineHeight = 19.sp)
+                            }
+                        }
+                    }
+                }
+
+                if (person.brands.isNotEmpty()) {
+                    item(key = "person_brands") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Фильмы, сериалы и передачи (${person.brands.size})", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            val rows = person.brands.chunked(3)
+                            rows.forEach { rowBrands ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    rowBrands.forEach { b ->
+                                        SmotrimBrandCardView(
+                                            brand = b,
+                                            imageLoader = imageLoader,
+                                            isFavorite = "brand:${b.brandId}" in favoriteKeys,
+                                            onClick = { onOpenBrand(b) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    repeat(3 - rowBrands.size) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

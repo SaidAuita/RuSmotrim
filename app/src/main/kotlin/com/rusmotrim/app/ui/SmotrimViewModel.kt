@@ -1,0 +1,1369 @@
+package com.rusmotrim.app.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.rusmotrim.app.RuSmotrimApp
+import com.rusmotrim.app.data.api.SmotrimPlatformRepository
+import com.rusmotrim.app.data.dune.DuneIrKey
+import com.rusmotrim.app.data.dune.DunePlayerProfile
+import com.rusmotrim.app.data.dune.DuneStatus
+import com.rusmotrim.app.data.model.FavoriteKind
+import com.rusmotrim.app.data.model.FavoriteRecord
+import com.rusmotrim.app.data.model.LocalDownloadRecord
+import com.rusmotrim.app.data.model.LocalDownloadStatus
+import com.rusmotrim.app.data.model.PlayableMediaItem
+import com.rusmotrim.app.data.model.PlaybackSession
+import com.rusmotrim.app.data.model.PlayerPreferenceMode
+import com.rusmotrim.app.data.model.PreferredQuality
+import com.rusmotrim.app.data.model.SmotrimBrandCard
+import com.rusmotrim.app.data.model.SmotrimBrandCategory
+import com.rusmotrim.app.data.model.SmotrimBrandDetail
+import com.rusmotrim.app.data.model.SmotrimChannelCard
+import com.rusmotrim.app.data.model.SmotrimChannelGroup
+import com.rusmotrim.app.data.model.SmotrimDirectMediaLink
+import com.rusmotrim.app.data.model.SmotrimEpgDay
+import com.rusmotrim.app.data.model.SmotrimEpisodeCard
+import com.rusmotrim.app.data.model.SmotrimGlobalSearchResult
+import com.rusmotrim.app.data.model.SmotrimHomeShelf
+import com.rusmotrim.app.data.model.SmotrimLiveStream
+import com.rusmotrim.app.data.model.SmotrimPersonCard
+import com.rusmotrim.app.data.model.SmotrimPlotCard
+import com.rusmotrim.app.data.model.SmotrimSearchSectionFilter
+import com.rusmotrim.app.data.model.SmotrimVodStreams
+import com.rusmotrim.app.data.model.TvUiMode
+import com.rusmotrim.app.data.model.WatchProgressRecord
+import com.rusmotrim.app.data.model.WatchlistRecord
+import com.rusmotrim.app.data.model.buildSmotrimAudioWorkId
+import com.rusmotrim.app.data.model.buildSmotrimVideoWorkId
+import com.rusmotrim.app.data.model.parseSmotrimAudioPublicId
+import com.rusmotrim.app.data.model.parseSmotrimVideoPublicId
+import com.rusmotrim.app.data.settings.SmotrimSettings
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+
+@Serializable
+private data class StartupHomeSnapshot(
+    val savedAtMs: Long = 0L,
+    val shelves: List<SmotrimHomeShelf> = emptyList(),
+)
+
+data class HomeUiState(
+    val isLoading: Boolean = false,
+    val isRefreshingBackground: Boolean = false,
+    val shelves: List<SmotrimHomeShelf> = emptyList(),
+    val errorMessage: String = "",
+)
+
+data class GlobalSearchUiState(
+    val query: String = "",
+    val isLoading: Boolean = false,
+    val sectionFilter: SmotrimSearchSectionFilter = SmotrimSearchSectionFilter.ALL,
+    val channelIdFilter: Int? = null,
+    val rawResult: SmotrimGlobalSearchResult? = null,
+    val errorMessage: String = "",
+)
+
+data class CatalogUiState(
+    val selectedCategory: SmotrimBrandCategory = SmotrimBrandCategory.ALL,
+    val isLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val brands: List<SmotrimBrandCard> = emptyList(),
+    val currentPage: Int = 1,
+    val hasMorePages: Boolean = false,
+    val totalCount: Int = 0,
+    val errorMessage: String = "",
+)
+
+enum class ChannelContentSubMode(val titleRu: String) {
+    SCHEDULE("Программа (12 дн.)"),
+    LATEST_RECORDINGS("Свежие записи"),
+}
+
+data class LiveTvAndEpgUiState(
+    val channelGroup: SmotrimChannelGroup = SmotrimChannelGroup.ALL,
+    val channels: List<SmotrimChannelCard> = SmotrimPlatformRepository.BUILTIN_CHANNELS,
+    val selectedChannelId: Int = SmotrimPlatformRepository.KULTURA_CHANNEL_ID,
+    val liveStream: SmotrimLiveStream? = null,
+    val subMode: ChannelContentSubMode = ChannelContentSubMode.SCHEDULE,
+    val epgDays: List<SmotrimEpgDay> = emptyList(),
+    val latestEpisodes: List<SmotrimEpisodeCard> = emptyList(),
+    val selectedDateIso: String = "",
+    val epgFilterQuery: String = "",
+    val isLoadingLive: Boolean = false,
+    val isLoadingEpg: Boolean = false,
+    val errorMessage: String = "",
+)
+
+data class BrandDetailUiState(
+    val brandId: Int = 0,
+    val fallbackCard: SmotrimBrandCard? = null,
+    val detail: SmotrimBrandDetail? = null,
+    val selectedSeasonId: Int? = null,
+    val episodeSearchQuery: String = "",
+    val episodes: List<SmotrimEpisodeCard> = emptyList(),
+    val currentPage: Int = 1,
+    val hasMoreEpisodes: Boolean = false,
+    val totalEpisodes: Int = 0,
+    val isLoadingDetail: Boolean = false,
+    val isLoadingEpisodes: Boolean = false,
+    val errorMessage: String = "",
+)
+
+data class PersonDetailUiState(
+    val personId: Int = 0,
+    val person: SmotrimPersonCard? = null,
+    val isLoading: Boolean = false,
+    val errorMessage: String = "",
+)
+
+data class DownloadQualityDialogState(
+    val vod: SmotrimVodStreams,
+    val customEpisodeTitle: String,
+    val customImageUrl: String?,
+)
+
+data class ActiveDuneSessionState(
+    val profile: DunePlayerProfile,
+    val workId: String,
+    val title: String,
+    val status: DuneStatus,
+)
+
+sealed interface PlaybackLaunchCommand {
+    data class BuiltInPlayer(val session: PlaybackSession) : PlaybackLaunchCommand
+    data class ExternalPlayer(
+        val session: PlaybackSession,
+        val forceVimu: Boolean = false,
+        val preferredDesktopPlayerId: String = "",
+    ) : PlaybackLaunchCommand
+}
+
+class SmotrimViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as RuSmotrimApp
+    val container = app.container
+    private val api = container.apiRepository
+    val userDb = container.userDatabase
+    val settingsRepo = container.settingsRepository
+    val downloadManager = container.downloadManager
+    val duneClient = container.duneClient
+    val imageLoader = container.imageLoader
+
+    private val snapshotJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val snapshotFile = File(app.filesDir, "startup_home_snapshot.json")
+
+    val settingsFlow: StateFlow<SmotrimSettings> = settingsRepo.settingsFlow
+    val watchHistoryFlow: StateFlow<List<WatchProgressRecord>> = userDb.watchHistoryFlow
+    val favoritesFlow: StateFlow<List<FavoriteRecord>> = userDb.favoritesFlow
+    val watchlistFlow: StateFlow<List<WatchlistRecord>> = userDb.watchlistFlow
+
+    val downloadsFlow: StateFlow<List<LocalDownloadRecord>> = combine(
+        userDb.downloadsFlow,
+        downloadManager.liveOverlayFlow,
+    ) { persisted, liveMap ->
+        if (liveMap.isEmpty()) persisted else persisted.map { liveMap[it.downloadId] ?: it }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), userDb.downloadsFlow.value)
+
+    private val _homeState = MutableStateFlow(HomeUiState())
+    val homeState: StateFlow<HomeUiState> = _homeState.asStateFlow()
+
+    private val _searchState = MutableStateFlow(GlobalSearchUiState())
+    val searchState: StateFlow<GlobalSearchUiState> = _searchState.asStateFlow()
+
+    private val _catalogState = MutableStateFlow(CatalogUiState())
+    val catalogState: StateFlow<CatalogUiState> = _catalogState.asStateFlow()
+
+    private val _tvState = MutableStateFlow(LiveTvAndEpgUiState())
+    val tvState: StateFlow<LiveTvAndEpgUiState> = _tvState.asStateFlow()
+
+    private val _brandDetailStack = MutableStateFlow<List<BrandDetailUiState>>(emptyList())
+    val activeBrandDetailFlow: StateFlow<BrandDetailUiState?> = combine(_brandDetailStack) { arr ->
+        arr.first().lastOrNull()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val _personDetailState = MutableStateFlow<PersonDetailUiState?>(null)
+    val personDetailFlow: StateFlow<PersonDetailUiState?> = _personDetailState.asStateFlow()
+
+    private val _downloadPickerState = MutableStateFlow<DownloadQualityDialogState?>(null)
+    val downloadPickerFlow: StateFlow<DownloadQualityDialogState?> = _downloadPickerState.asStateFlow()
+
+    private val _activeDuneSession = MutableStateFlow<ActiveDuneSessionState?>(null)
+    val activeDuneSessionFlow: StateFlow<ActiveDuneSessionState?> = _activeDuneSession.asStateFlow()
+
+    private val _isDiscoveringDune = MutableStateFlow(false)
+    val isDiscoveringDuneFlow: StateFlow<Boolean> = _isDiscoveringDune.asStateFlow()
+
+    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+
+    private val _playbackCommands = MutableSharedFlow<PlaybackLaunchCommand>(extraBufferCapacity = 2)
+    val playbackCommands: SharedFlow<PlaybackLaunchCommand> = _playbackCommands.asSharedFlow()
+
+    private var searchDebounceJob: Job? = null
+    private var episodeSearchJob: Job? = null
+    private var dunePollJob: Job? = null
+
+    init {
+        loadHomeSnapshotFast()
+        refreshHomeShelves(silentIfCached = true)
+        loadCatalogCategory(SmotrimBrandCategory.ALL)
+        viewModelScope.launch {
+            val initialCid = settingsRepo.getSnapshot().lastSelectedChannelId
+            refreshChannelsList()
+            selectLiveChannel(initialCid)
+        }
+    }
+
+    fun postMessage(msg: String) {
+        _snackbarMessages.tryEmit(msg)
+    }
+
+    // --- Home Showcase ---
+
+    private fun loadHomeSnapshotFast() {
+        runCatching {
+            if (snapshotFile.isFile) {
+                val snap = snapshotJson.decodeFromString(StartupHomeSnapshot.serializer(), snapshotFile.readText())
+                if (snap.shelves.isNotEmpty()) {
+                    _homeState.update { it.copy(shelves = snap.shelves) }
+                }
+            }
+        }
+    }
+
+    fun refreshHomeShelves(silentIfCached: Boolean = false) {
+        val hasCached = _homeState.value.shelves.isNotEmpty()
+        _homeState.update {
+            it.copy(
+                isLoading = !hasCached || !silentIfCached,
+                isRefreshingBackground = hasCached && silentIfCached,
+                errorMessage = "",
+            )
+        }
+        viewModelScope.launch {
+            val hideReg = settingsFlow.value.hideRegionalContent
+            api.fetchHomeShelves(hideRegional = hideReg)
+                .onSuccess { shelves ->
+                    _homeState.update {
+                        it.copy(
+                            isLoading = false,
+                            isRefreshingBackground = false,
+                            shelves = shelves,
+                            errorMessage = "",
+                        )
+                    }
+                    runCatching {
+                        val snap = StartupHomeSnapshot(System.currentTimeMillis(), shelves)
+                        snapshotFile.writeText(snapshotJson.encodeToString(StartupHomeSnapshot.serializer(), snap))
+                    }
+                }
+                .onFailure { err ->
+                    _homeState.update {
+                        it.copy(
+                            isLoading = false,
+                            isRefreshingBackground = false,
+                            errorMessage = if (it.shelves.isEmpty()) (err.message ?: "Ошибка сети") else "",
+                        )
+                    }
+                }
+        }
+    }
+
+    // --- Global Platform Search ---
+
+    fun updateSearchQuery(newQuery: String, triggerAutoSearch: Boolean = true) {
+        _searchState.update { it.copy(query = newQuery, errorMessage = "") }
+        searchDebounceJob?.cancel()
+        if (newQuery.trim().isEmpty()) {
+            _searchState.update { it.copy(isLoading = false, rawResult = null) }
+            return
+        }
+        if (triggerAutoSearch && newQuery.trim().length >= 2) {
+            searchDebounceJob = viewModelScope.launch {
+                delay(420L)
+                submitGlobalSearch()
+            }
+        }
+    }
+
+    fun selectSearchSection(section: SmotrimSearchSectionFilter) {
+        _searchState.update { it.copy(sectionFilter = section) }
+    }
+
+    fun selectSearchChannelFilter(channelId: Int?) {
+        _searchState.update { it.copy(channelIdFilter = channelId) }
+    }
+
+    fun submitGlobalSearch(explicitQuery: String? = null) {
+        searchDebounceJob?.cancel()
+        val q = (explicitQuery ?: _searchState.value.query).trim()
+        if (explicitQuery != null) {
+            _searchState.update { it.copy(query = q) }
+        }
+        if (q.isEmpty()) return
+
+        _searchState.update { it.copy(isLoading = true, errorMessage = "") }
+        viewModelScope.launch {
+            // Save query in recent searches
+            settingsRepo.update { cur ->
+                val updated = (listOf(q) + cur.recentSearchQueries.filterNot { it.equals(q, ignoreCase = true) }).take(14)
+                cur.copy(recentSearchQueries = updated)
+            }
+            api.searchGlobal(q)
+                .onSuccess { res ->
+                    _searchState.update {
+                        it.copy(isLoading = false, rawResult = res, errorMessage = "")
+                    }
+                }
+                .onFailure { err ->
+                    _searchState.update {
+                        it.copy(isLoading = false, errorMessage = err.message ?: "Ошибка поиска")
+                    }
+                }
+        }
+    }
+
+    fun clearRecentSearches() {
+        viewModelScope.launch {
+            settingsRepo.update { it.copy(recentSearchQueries = emptyList()) }
+        }
+    }
+
+    // --- Catalog Rubrics ---
+
+    fun loadCatalogCategory(category: SmotrimBrandCategory) {
+        _catalogState.update {
+            it.copy(
+                selectedCategory = category,
+                isLoading = true,
+                brands = emptyList(),
+                currentPage = 1,
+                hasMorePages = false,
+                errorMessage = "",
+            )
+        }
+        viewModelScope.launch {
+            val hideReg = settingsFlow.value.hideRegionalContent
+            api.fetchCatalogBrands(typeId = category.typeId, page = 1, first = 36, hideRegional = hideReg)
+                .onSuccess { page ->
+                    _catalogState.update {
+                        it.copy(
+                            isLoading = false,
+                            brands = page.brands,
+                            currentPage = page.currentPage,
+                            hasMorePages = page.hasMorePages,
+                            totalCount = page.totalCount,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _catalogState.update {
+                        it.copy(isLoading = false, errorMessage = err.message ?: "Не удалось загрузить каталог")
+                    }
+                }
+        }
+    }
+
+    fun loadMoreCatalogBrands() {
+        val cur = _catalogState.value
+        if (cur.isLoading || cur.isLoadingMore || !cur.hasMorePages) return
+        val nextPage = cur.currentPage + 1
+        _catalogState.update { it.copy(isLoadingMore = true) }
+        viewModelScope.launch {
+            val hideReg = settingsFlow.value.hideRegionalContent
+            api.fetchCatalogBrands(typeId = cur.selectedCategory.typeId, page = nextPage, first = 36, hideRegional = hideReg)
+                .onSuccess { page ->
+                    _catalogState.update { st ->
+                        st.copy(
+                            isLoadingMore = false,
+                            brands = (st.brands + page.brands).distinctBy { it.brandId },
+                            currentPage = page.currentPage,
+                            hasMorePages = page.hasMorePages,
+                            totalCount = page.totalCount,
+                        )
+                    }
+                }
+                .onFailure {
+                    _catalogState.update { it.copy(isLoadingMore = false) }
+                }
+        }
+    }
+
+    // --- Live TV, Radio & 12-Day EPG Archive ---
+
+    fun refreshChannelsList() {
+        viewModelScope.launch {
+            val includeReg = !settingsFlow.value.hideRegionalContent
+            api.fetchChannelsCatalog(includeRegional = includeReg)
+                .onSuccess { list ->
+                    _tvState.update { it.copy(channels = list) }
+                }
+        }
+    }
+
+    fun selectChannelGroup(group: SmotrimChannelGroup) {
+        _tvState.update { it.copy(channelGroup = group) }
+    }
+
+    fun selectChannelSubMode(mode: ChannelContentSubMode) {
+        _tvState.update { it.copy(subMode = mode) }
+    }
+
+    fun selectLiveChannel(channelId: Int, forceReload: Boolean = false) {
+        val cur = _tvState.value
+        if (!forceReload && cur.selectedChannelId == channelId && cur.liveStream != null) return
+
+        _tvState.update {
+            it.copy(
+                selectedChannelId = channelId,
+                liveStream = null,
+                epgDays = emptyList(),
+                latestEpisodes = emptyList(),
+                selectedDateIso = "",
+                isLoadingLive = true,
+                isLoadingEpg = true,
+                errorMessage = "",
+            )
+        }
+        viewModelScope.launch {
+            settingsRepo.update { it.copy(lastSelectedChannelId = channelId) }
+        }
+        viewModelScope.launch {
+            api.fetchLiveChannel(channelId)
+                .onSuccess { stream ->
+                    _tvState.update { it.copy(liveStream = stream, isLoadingLive = false) }
+                }
+                .onFailure { err ->
+                    _tvState.update { it.copy(isLoadingLive = false, errorMessage = err.message ?: "Эфир недоступен") }
+                }
+        }
+        viewModelScope.launch {
+            api.fetchChannelScheduleAndLatest(channelId = channelId, daysBack = 10, totalDays = 12)
+                .onSuccess { bundle ->
+                    val days = bundle.epgDays
+                    val latest = bundle.latestEpisodes
+                    val todayIso = days.firstOrNull { it.isToday }?.dateIso ?: days.firstOrNull()?.dateIso.orEmpty()
+                    _tvState.update { prev ->
+                        val resolvedMode = when {
+                            days.isEmpty() && latest.isNotEmpty() -> ChannelContentSubMode.LATEST_RECORDINGS
+                            latest.isEmpty() -> ChannelContentSubMode.SCHEDULE
+                            else -> prev.subMode
+                        }
+                        prev.copy(
+                            epgDays = days,
+                            latestEpisodes = latest,
+                            subMode = resolvedMode,
+                            selectedDateIso = todayIso,
+                            isLoadingEpg = false,
+                        )
+                    }
+                }
+                .onFailure {
+                    _tvState.update { it.copy(epgDays = emptyList(), latestEpisodes = emptyList(), isLoadingEpg = false) }
+                }
+        }
+    }
+
+    fun selectEpgDate(dateIso: String) {
+        _tvState.update { it.copy(selectedDateIso = dateIso) }
+    }
+
+    fun updateEpgFilterQuery(q: String) {
+        _tvState.update { it.copy(epgFilterQuery = q) }
+    }
+
+    // --- Brand Detail (Movie / Series / Show / Podcast) & Person Detail ---
+
+    fun openBrandDetail(brandId: Int, fallbackCard: SmotrimBrandCard? = null) {
+        if (brandId <= 0) return
+        val newEntry = BrandDetailUiState(
+            brandId = brandId,
+            fallbackCard = fallbackCard,
+            isLoadingDetail = true,
+            isLoadingEpisodes = true,
+        )
+        _brandDetailStack.update { (it + newEntry).takeLast(5) }
+
+        viewModelScope.launch {
+            val hideReg = settingsFlow.value.hideRegionalContent
+            val detailRes = api.fetchBrandDetail(brandId, hideRegional = hideReg)
+            val detail = detailRes.getOrNull()
+            val firstSeasonId = detail?.seasons?.firstOrNull()?.seasonId
+
+            updateTopBrandDetail(brandId) { st ->
+                st.copy(
+                    detail = detail,
+                    selectedSeasonId = firstSeasonId,
+                    isLoadingDetail = false,
+                    errorMessage = detailRes.exceptionOrNull()?.message.orEmpty(),
+                )
+            }
+            loadBrandEpisodesInternal(brandId = brandId, seasonId = firstSeasonId, searchTitle = "", page = 1)
+        }
+    }
+
+    fun selectBrandSeason(seasonId: Int?) {
+        val top = _brandDetailStack.value.lastOrNull() ?: return
+        if (top.selectedSeasonId == seasonId) return
+        updateTopBrandDetail(top.brandId) {
+            it.copy(selectedSeasonId = seasonId, episodes = emptyList(), isLoadingEpisodes = true)
+        }
+        viewModelScope.launch {
+            loadBrandEpisodesInternal(top.brandId, seasonId, top.episodeSearchQuery, page = 1)
+        }
+    }
+
+    fun updateBrandEpisodeSearch(query: String) {
+        val top = _brandDetailStack.value.lastOrNull() ?: return
+        updateTopBrandDetail(top.brandId) { it.copy(episodeSearchQuery = query) }
+        episodeSearchJob?.cancel()
+        episodeSearchJob = viewModelScope.launch {
+            delay(380L)
+            updateTopBrandDetail(top.brandId) { it.copy(isLoadingEpisodes = true) }
+            loadBrandEpisodesInternal(top.brandId, top.selectedSeasonId, query, page = 1)
+        }
+    }
+
+    fun loadMoreBrandEpisodes() {
+        val top = _brandDetailStack.value.lastOrNull() ?: return
+        if (top.isLoadingEpisodes || !top.hasMoreEpisodes) return
+        val nextPage = top.currentPage + 1
+        updateTopBrandDetail(top.brandId) { it.copy(isLoadingEpisodes = true) }
+        viewModelScope.launch {
+            loadBrandEpisodesInternal(top.brandId, top.selectedSeasonId, top.episodeSearchQuery, page = nextPage)
+        }
+    }
+
+    private suspend fun loadBrandEpisodesInternal(
+        brandId: Int,
+        seasonId: Int?,
+        searchTitle: String,
+        page: Int,
+    ) {
+        api.fetchBrandEpisodes(
+            brandId = brandId,
+            seasonId = seasonId,
+            searchTitle = searchTitle,
+            page = page,
+            first = 40,
+        ).onSuccess { epPage ->
+            updateTopBrandDetail(brandId) { st ->
+                val merged = if (page <= 1) {
+                    epPage.episodes
+                } else {
+                    (st.episodes + epPage.episodes).distinctBy { it.episodeId }
+                }
+                st.copy(
+                    episodes = merged,
+                    currentPage = epPage.currentPage,
+                    hasMoreEpisodes = epPage.hasMorePages,
+                    totalEpisodes = epPage.totalCount,
+                    isLoadingEpisodes = false,
+                )
+            }
+        }.onFailure { err ->
+            updateTopBrandDetail(brandId) { st ->
+                st.copy(
+                    isLoadingEpisodes = false,
+                    errorMessage = if (st.episodes.isEmpty()) (err.message ?: "Ошибка загрузки выпусков") else st.errorMessage,
+                )
+            }
+        }
+    }
+
+    private fun updateTopBrandDetail(brandId: Int, transform: (BrandDetailUiState) -> BrandDetailUiState) {
+        _brandDetailStack.update { stack ->
+            stack.map { if (it.brandId == brandId) transform(it) else it }
+        }
+    }
+
+    fun popBrandDetail(): Boolean {
+        if (_brandDetailStack.value.isEmpty()) return false
+        _brandDetailStack.update { it.dropLast(1) }
+        return true
+    }
+
+    fun closeAllOverlays() {
+        _personDetailState.value = null
+        _brandDetailStack.value = emptyList()
+    }
+
+    fun openPersonDetail(personId: Int, preview: SmotrimPersonCard? = null) {
+        if (personId <= 0) return
+        _personDetailState.value = PersonDetailUiState(
+            personId = personId,
+            person = preview,
+            isLoading = true,
+        )
+        viewModelScope.launch {
+            val hideReg = settingsFlow.value.hideRegionalContent
+            api.fetchPersonDetail(personId, hideRegional = hideReg)
+                .onSuccess { full ->
+                    _personDetailState.value = PersonDetailUiState(personId = personId, person = full, isLoading = false)
+                }
+                .onFailure { err ->
+                    _personDetailState.update {
+                        it?.copy(isLoading = false, errorMessage = err.message ?: "Не удалось загрузить персону")
+                    }
+                }
+        }
+    }
+
+    fun closePersonDetail(): Boolean {
+        if (_personDetailState.value == null) return false
+        _personDetailState.value = null
+        return true
+    }
+
+    // --- Playback Orchestration (ExoPlayer / ViMu / Dune HD / Windows 11 Players) ---
+
+    fun playLiveChannel(
+        channelId: Int = _tvState.value.selectedChannelId,
+        forceExternal: Boolean = false,
+    ) {
+        viewModelScope.launch {
+            val live = (_tvState.value.liveStream?.takeIf { it.channelId == channelId })
+                ?: api.fetchLiveChannel(channelId).getOrElse { err ->
+                    postMessage(err.message ?: "Прямой эфир недоступен")
+                    return@launch
+                }
+            val streamUrl = live.preferredStreamUrl
+            if (streamUrl.isBlank()) {
+                postMessage("Поток канала «${live.title}» временно недоступен")
+                return@launch
+            }
+            val item = PlayableMediaItem(
+                workId = "live_channel:${live.channelId}",
+                title = live.title,
+                subtitle = live.currentProgramName.ifBlank { if (live.isAudio) "Прямой радиоэфир" else "Прямой эфир HD" },
+                streamUrl = streamUrl,
+                directMp4OrMp3Url = streamUrl,
+                posterUrl = live.splashUrl,
+                isLive = true,
+                isAudio = live.isAudio,
+                httpHeaders = SmotrimPlatformRepository.SMOTRIM_HTTP_HEADERS,
+            )
+            dispatchPlaybackSession(PlaybackSession(listOf(item), 0), forceExternal = forceExternal)
+        }
+    }
+
+    fun playVideoVod(
+        publicId: Long,
+        fallbackTitle: String = "",
+        fallbackSubtitle: String = "",
+        posterUrl: String? = null,
+        brandId: Int? = null,
+        forceRestart: Boolean = false,
+        forceExternal: Boolean = false,
+        preferHls: Boolean = false,
+        playerOverride: PlayerPreferenceMode? = null,
+    ) {
+        if (publicId <= 0L) return
+        viewModelScope.launch {
+            // Check if already downloaded locally!
+            val localCompleted = downloadsFlow.value.firstOrNull {
+                !it.isAudio && it.publicId == publicId && it.status == LocalDownloadStatus.COMPLETED && File(it.filePath).isFile
+            }
+            if (localCompleted != null && !preferHls) {
+                playLocalDownload(localCompleted, forceRestart = forceRestart, forceExternal = forceExternal)
+                return@launch
+            }
+
+            val vod = api.fetchVodStreams(publicId).getOrElse { err ->
+                postMessage(err.message ?: "Выпуск недоступен")
+                return@launch
+            }
+            val settings = settingsFlow.value
+            val workId = buildSmotrimVideoWorkId(publicId)
+            val savedMs = if (forceRestart) 0L else userDb.getSavedPositionMs(workId)
+            val directUrl = if (preferHls) {
+                vod.preferredExoPlayerUrl()
+            } else {
+                vod.preferredDirectOrHls(settings.preferredStreamQuality.maxHeight)
+            }
+            val exoUrl = if (preferHls) vod.preferredExoPlayerUrl() else vod.preferredExoPlayerUrl().ifBlank { directUrl }
+            val item = PlayableMediaItem(
+                workId = workId,
+                title = fallbackTitle.ifBlank { vod.displayTitle },
+                subtitle = fallbackSubtitle.ifBlank { vod.brandTitle },
+                streamUrl = exoUrl,
+                directMp4OrMp3Url = directUrl,
+                posterUrl = posterUrl ?: vod.splashUrl ?: vod.brandPosterUrl,
+                isLive = false,
+                isAudio = false,
+                startPositionMs = savedMs,
+                durationSec = vod.durationSec,
+                brandId = brandId ?: vod.brandId,
+                httpHeaders = SmotrimPlatformRepository.SMOTRIM_HTTP_HEADERS,
+            )
+            dispatchPlaybackSession(
+                session = PlaybackSession(listOf(item), 0),
+                forceExternal = forceExternal,
+                playerOverride = playerOverride,
+            )
+        }
+    }
+
+    fun playAudioVod(
+        publicId: Long,
+        directFallbackUrl: String = "",
+        fallbackTitle: String = "",
+        fallbackSubtitle: String = "",
+        posterUrl: String? = null,
+        brandId: Int? = null,
+        forceRestart: Boolean = false,
+        forceExternal: Boolean = false,
+    ) {
+        viewModelScope.launch {
+            val localCompleted = downloadsFlow.value.firstOrNull {
+                it.isAudio && it.publicId == publicId && it.status == LocalDownloadStatus.COMPLETED && File(it.filePath).isFile
+            }
+            if (localCompleted != null) {
+                playLocalDownload(localCompleted, forceRestart = forceRestart, forceExternal = forceExternal)
+                return@launch
+            }
+
+            val vod = if (publicId > 0L) api.fetchAudioStreams(publicId).getOrNull() else null
+            val streamUrl = vod?.preferredExoPlayerUrl()?.takeIf { it.isNotBlank() } ?: directFallbackUrl
+            if (streamUrl.isBlank()) {
+                postMessage("Аудиопоток недоступен")
+                return@launch
+            }
+            val workId = if (publicId > 0L) buildSmotrimAudioWorkId(publicId) else "smotrim_audio_url:${streamUrl.hashCode()}"
+            val savedMs = if (forceRestart) 0L else userDb.getSavedPositionMs(workId)
+            val item = PlayableMediaItem(
+                workId = workId,
+                title = fallbackTitle.ifBlank { vod?.displayTitle ?: "Аудиовыпуск" },
+                subtitle = fallbackSubtitle.ifBlank { vod?.brandTitle.orEmpty() },
+                streamUrl = streamUrl,
+                directMp4OrMp3Url = streamUrl,
+                posterUrl = posterUrl ?: vod?.splashUrl ?: vod?.brandPosterUrl,
+                isLive = false,
+                isAudio = true,
+                startPositionMs = savedMs,
+                durationSec = vod?.durationSec ?: 0,
+                brandId = brandId ?: vod?.brandId,
+                httpHeaders = SmotrimPlatformRepository.SMOTRIM_HTTP_HEADERS,
+            )
+            dispatchPlaybackSession(PlaybackSession(listOf(item), 0), forceExternal = forceExternal)
+        }
+    }
+
+    fun playEpisodeCard(
+        episode: SmotrimEpisodeCard,
+        forceRestart: Boolean = false,
+        forceExternal: Boolean = false,
+    ) {
+        when {
+            episode.hasVideoVod -> playVideoVod(
+                publicId = episode.vodPublicId!!,
+                fallbackTitle = episode.displayFullTitle,
+                fallbackSubtitle = episode.airDateFormatted.ifBlank { episode.brandTitle },
+                posterUrl = episode.imageUrl,
+                brandId = episode.brandId,
+                forceRestart = forceRestart,
+                forceExternal = forceExternal,
+            )
+            episode.hasAudioVod -> playAudioVod(
+                publicId = episode.audioPublicId ?: 0L,
+                directFallbackUrl = episode.directAudioUrl,
+                fallbackTitle = episode.displayFullTitle,
+                fallbackSubtitle = episode.airDateFormatted.ifBlank { episode.brandTitle },
+                posterUrl = episode.imageUrl,
+                brandId = episode.brandId,
+                forceRestart = forceRestart,
+                forceExternal = forceExternal,
+            )
+            else -> postMessage("У этого выпуска нет доступного видео или аудиопотока")
+        }
+    }
+
+    fun playPlotCard(plot: SmotrimPlotCard, forceExternal: Boolean = false) {
+        val pid = plot.vodPublicId ?: return
+        playVideoVod(
+            publicId = pid,
+            fallbackTitle = plot.displayFullTitle,
+            fallbackSubtitle = plot.airDateFormatted.ifBlank { plot.brandTitle },
+            posterUrl = plot.imageUrl,
+            brandId = plot.brandId,
+            forceExternal = forceExternal,
+        )
+    }
+
+    fun playLocalDownload(
+        record: LocalDownloadRecord,
+        forceRestart: Boolean = false,
+        forceExternal: Boolean = false,
+    ) {
+        val file = File(record.filePath)
+        val uriStr = when {
+            file.isFile -> file.toURI().toString()
+            record.safUriString.isNotBlank() -> record.safUriString
+            else -> {
+                postMessage("Локальный файл не найден на носителе")
+                return
+            }
+        }
+        val workId = record.watchWorkId
+        val savedMs = if (forceRestart) 0L else userDb.getSavedPositionMs(workId)
+        val settings = settingsFlow.value
+        val activeTarget = settings.resolvedActivePlaybackTarget()
+
+        // If playback target is Dune HD, stream local saved file over LAN HTTP server!
+        if (activeTarget.isDune && activeTarget.duneProfile != null && file.isFile) {
+            val lanUrl = container.localStreamServer.buildLanUrlForFile(file)
+            if (lanUrl != null) {
+                launchOnDune(
+                    profile = activeTarget.duneProfile,
+                    mediaUrl = lanUrl,
+                    workId = workId,
+                    title = record.displayTitle,
+                    posterUrl = record.imageUrl,
+                    brandId = record.brandId,
+                    isAudio = record.isAudio,
+                    startPositionSec = (savedMs / 1000L).toInt(),
+                )
+                return
+            }
+        }
+
+        val item = PlayableMediaItem(
+            workId = workId,
+            title = record.displayTitle,
+            subtitle = "Сохранено • ${record.qualityLabel}",
+            streamUrl = uriStr,
+            directMp4OrMp3Url = if (file.isFile) file.absolutePath else uriStr,
+            posterUrl = record.imageUrl,
+            isLive = false,
+            isAudio = record.isAudio,
+            isLocalFile = true,
+            startPositionMs = savedMs,
+            durationSec = record.durationSec,
+            brandId = record.brandId,
+        )
+        dispatchPlaybackSession(PlaybackSession(listOf(item), 0), forceExternal = forceExternal)
+    }
+
+    fun resumeFromWatchHistory(record: WatchProgressRecord, forceRestart: Boolean = false) {
+        parseSmotrimVideoPublicId(record.workId)?.let { pid ->
+            playVideoVod(
+                publicId = pid,
+                fallbackTitle = record.title,
+                fallbackSubtitle = record.subtitle,
+                posterUrl = record.posterUrl,
+                brandId = record.brandId,
+                forceRestart = forceRestart,
+            )
+            return
+        }
+        parseSmotrimAudioPublicId(record.workId)?.let { pid ->
+            playAudioVod(
+                publicId = pid,
+                fallbackTitle = record.title,
+                fallbackSubtitle = record.subtitle,
+                posterUrl = record.posterUrl,
+                brandId = record.brandId,
+                forceRestart = forceRestart,
+            )
+            return
+        }
+        if (record.brandId != null && record.brandId > 0) {
+            openBrandDetail(record.brandId)
+        }
+    }
+
+    fun requestDownloadFromHistory(record: WatchProgressRecord) {
+        parseSmotrimVideoPublicId(record.workId)?.let { pid ->
+            requestDownloadVideo(
+                publicId = pid,
+                customTitle = record.title,
+                customImageUrl = record.posterUrl,
+            )
+            return
+        }
+        parseSmotrimAudioPublicId(record.workId)?.let { pid ->
+            requestDownloadAudio(
+                publicId = pid,
+                brandId = record.brandId,
+                episodeTitle = record.title,
+                imageUrl = record.posterUrl,
+                durationSec = (record.durationMs / 1000L).toInt(),
+            )
+            return
+        }
+        postMessage("Для этой записи прямая загрузка на носитель недоступна")
+    }
+
+    fun markHistoryItemCompleted(record: WatchProgressRecord) {
+        viewModelScope.launch {
+            userDb.markWatchHistoryCompleted(record)
+            postMessage("Отмечено как досмотренное: ${record.title}")
+        }
+    }
+
+    fun deleteHistoryRange(startMs: Long, endMs: Long, periodTitle: String) {
+        viewModelScope.launch {
+            val count = userDb.deleteWatchHistoryRange(startMs, endMs)
+            postMessage("Очищено записей за период «$periodTitle»: $count")
+        }
+    }
+
+    fun deleteHistoryOlderThan(cutoffMs: Long) {
+        viewModelScope.launch {
+            val count = userDb.deleteWatchHistoryOlderThan(cutoffMs)
+            postMessage("Удалено записей старше 3 месяцев: $count")
+        }
+    }
+
+    private fun dispatchPlaybackSession(
+        session: PlaybackSession,
+        forceExternal: Boolean = false,
+        playerOverride: PlayerPreferenceMode? = null,
+    ) {
+        val first = session.items.getOrNull(session.initialIndex) ?: return
+        val settings = settingsFlow.value
+        val activeTarget = settings.resolvedActivePlaybackTarget()
+
+        if (!forceExternal && activeTarget.isDune && activeTarget.duneProfile != null && !first.isLocalFile) {
+            val duneUrl = first.directMp4OrMp3Url.ifBlank { first.streamUrl }
+            launchOnDune(
+                profile = activeTarget.duneProfile,
+                mediaUrl = duneUrl,
+                workId = first.workId,
+                title = first.title,
+                posterUrl = first.posterUrl,
+                brandId = first.brandId,
+                isAudio = first.isAudio,
+                startPositionSec = if (first.isLive) 0 else (first.startPositionMs / 1000L).toInt(),
+            )
+            return
+        }
+
+        val mode = playerOverride ?: if (forceExternal) PlayerPreferenceMode.EXTERNAL else settings.playerMode
+        when (mode) {
+            PlayerPreferenceMode.BUILT_IN -> {
+                _playbackCommands.tryEmit(PlaybackLaunchCommand.BuiltInPlayer(session))
+            }
+            PlayerPreferenceMode.VIMU -> {
+                _playbackCommands.tryEmit(
+                    PlaybackLaunchCommand.ExternalPlayer(
+                        session = session,
+                        forceVimu = true,
+                        preferredDesktopPlayerId = settings.preferredExternalPlayerId,
+                    ),
+                )
+            }
+            PlayerPreferenceMode.EXTERNAL -> {
+                _playbackCommands.tryEmit(
+                    PlaybackLaunchCommand.ExternalPlayer(
+                        session = session,
+                        forceVimu = false,
+                        preferredDesktopPlayerId = settings.preferredExternalPlayerId,
+                    ),
+                )
+            }
+            PlayerPreferenceMode.AUTO -> {
+                _playbackCommands.tryEmit(
+                    PlaybackLaunchCommand.BuiltInPlayer(session),
+                )
+            }
+        }
+    }
+
+    fun savePlaybackProgress(
+        item: PlayableMediaItem,
+        positionMs: Long,
+        durationMs: Long,
+    ) {
+        if (item.isLive || positionMs < 2_000L) return
+        viewModelScope.launch {
+            userDb.upsertWatchProgress(
+                WatchProgressRecord(
+                    workId = item.workId,
+                    title = item.title,
+                    subtitle = item.subtitle,
+                    posterUrl = item.posterUrl,
+                    brandId = item.brandId,
+                    positionMs = positionMs,
+                    durationMs = durationMs.coerceAtLeast(item.durationSec * 1000L),
+                    isAudio = item.isAudio,
+                    updatedAtMs = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
+
+    // --- Dune HD Control ---
+
+    private fun launchOnDune(
+        profile: DunePlayerProfile,
+        mediaUrl: String,
+        workId: String,
+        title: String,
+        posterUrl: String?,
+        brandId: Int?,
+        isAudio: Boolean,
+        startPositionSec: Int,
+    ) {
+        viewModelScope.launch {
+            postMessage("Запуск на ${profile.name}…")
+            duneClient.launchMediaUrl(
+                profile = profile,
+                mediaUrl = mediaUrl,
+                caption = title,
+                startPositionSec = startPositionSec,
+            ).onSuccess { st ->
+                _activeDuneSession.value = ActiveDuneSessionState(profile, workId, title, st)
+                startDuneStatusPoller(profile, workId, title, posterUrl, brandId, isAudio)
+            }.onFailure { err ->
+                postMessage(err.message ?: "Не удалось отправить поток на Dune HD")
+            }
+        }
+    }
+
+    private fun startDuneStatusPoller(
+        profile: DunePlayerProfile,
+        workId: String,
+        title: String,
+        posterUrl: String?,
+        brandId: Int?,
+        isAudio: Boolean,
+    ) {
+        dunePollJob?.cancel()
+        dunePollJob = viewModelScope.launch {
+            while (true) {
+                delay(4_000L)
+                val st = duneClient.getStatus(profile)
+                if (!st.isOnline) break
+                _activeDuneSession.value = ActiveDuneSessionState(profile, workId, title, st)
+                if (st.positionSec > 3 && !workId.startsWith("live_channel:")) {
+                    userDb.upsertWatchProgress(
+                        WatchProgressRecord(
+                            workId = workId,
+                            title = title,
+                            subtitle = profile.name,
+                            posterUrl = posterUrl,
+                            brandId = brandId,
+                            positionMs = st.positionSec * 1000L,
+                            durationMs = st.durationSec.coerceAtLeast(0) * 1000L,
+                            isAudio = isAudio,
+                        ),
+                    )
+                }
+                if (st.playerState.equals("navigator", true) || st.playerState.equals("standby", true)) {
+                    _activeDuneSession.value = null
+                    break
+                }
+            }
+        }
+    }
+
+    fun sendDuneKey(key: DuneIrKey) {
+        val sess = _activeDuneSession.value ?: return
+        viewModelScope.launch { duneClient.sendIrKey(sess.profile, key) }
+    }
+
+    fun stopDuneSession() {
+        val sess = _activeDuneSession.value ?: return
+        dunePollJob?.cancel()
+        _activeDuneSession.value = null
+        viewModelScope.launch { duneClient.stopPlayback(sess.profile) }
+    }
+
+    fun discoverDunePlayers() {
+        if (_isDiscoveringDune.value) return
+        _isDiscoveringDune.value = true
+        viewModelScope.launch {
+            val found = duneClient.discoverInLocalSubnet()
+            _isDiscoveringDune.value = false
+            if (found.isEmpty()) {
+                postMessage("Приставки Dune HD в локальной сети не найдены")
+            } else {
+                settingsRepo.update { cur ->
+                    val existingHosts = cur.dunePlayers.map { it.cleanHost() }.toSet()
+                    val merged = cur.dunePlayers + found.filter { it.cleanHost() !in existingHosts }
+                    cur.copy(dunePlayers = merged)
+                }
+                postMessage("Найдено приставок Dune HD: ${found.size}")
+            }
+        }
+    }
+
+    fun addManualDunePlayer(name: String, host: String) {
+        val clean = host.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            val profile = DunePlayerProfile(
+                id = "dune_${clean.replace('.', '_')}",
+                name = name.trim().ifBlank { "Dune HD ($clean)" },
+                host = clean,
+            )
+            settingsRepo.update { cur ->
+                val filtered = cur.dunePlayers.filterNot { it.cleanHost().equals(clean, ignoreCase = true) }
+                cur.copy(dunePlayers = filtered + profile, activePlaybackTargetId = "dune:${profile.id}")
+            }
+            postMessage("Добавлена приставка ${profile.name}")
+        }
+    }
+
+    fun removeDunePlayer(profileId: String) {
+        viewModelScope.launch {
+            settingsRepo.update { cur ->
+                val next = cur.dunePlayers.filterNot { it.id == profileId }
+                val activeId = if (cur.activePlaybackTargetId == "dune:$profileId") "local_device" else cur.activePlaybackTargetId
+                cur.copy(dunePlayers = next, activePlaybackTargetId = activeId)
+            }
+        }
+    }
+
+    // --- Local Storage Offline Downloads ("Сохранение выбранной передачи на локальный носитель") ---
+
+    fun requestDownloadVideo(
+        publicId: Long,
+        customTitle: String = "",
+        customImageUrl: String? = null,
+        askQualityDialog: Boolean = true,
+    ) {
+        if (publicId <= 0L) return
+        viewModelScope.launch {
+            val vod = api.fetchVodStreams(publicId).getOrElse { err ->
+                postMessage(err.message ?: "Не удалось получить прямые ссылки для сохранения")
+                return@launch
+            }
+            if (!vod.allowLocalDownload || (vod.directVideoLinks.isEmpty() && vod.directAudioLinks.isEmpty())) {
+                postMessage("Для данного выпуска прямая загрузка на носитель недоступна")
+                return@launch
+            }
+            if (askQualityDialog && (vod.directVideoLinks.size > 1 || vod.directAudioLinks.isNotEmpty())) {
+                _downloadPickerState.value = DownloadQualityDialogState(
+                    vod = vod,
+                    customEpisodeTitle = customTitle,
+                    customImageUrl = customImageUrl,
+                )
+            } else {
+                val chosen = vod.bestDownloadLink(settingsFlow.value.preferredDownloadQuality.maxHeight)
+                if (chosen != null) {
+                    val rec = downloadManager.enqueueDownload(vod, chosen, customTitle, customImageUrl)
+                    postMessage("Сохранение добавлено в очередь: ${rec.displayTitle} (${rec.qualityLabel})")
+                }
+            }
+        }
+    }
+
+    fun requestDownloadAudio(
+        publicId: Long,
+        directFallbackUrl: String = "",
+        brandId: Int? = null,
+        brandTitle: String = "",
+        episodeTitle: String = "",
+        imageUrl: String? = null,
+        durationSec: Int = 0,
+    ) {
+        viewModelScope.launch {
+            val vod = if (publicId > 0L) {
+                api.fetchAudioStreams(publicId).getOrNull()
+            } else {
+                null
+            }
+            if (vod != null && !vod.allowLocalDownload) {
+                postMessage(vod.downloadDisallowReason.ifBlank { "Сохранение этого аудио ограничено правообладателем" })
+                return@launch
+            }
+            val effectiveVod = vod ?: SmotrimVodStreams(
+                publicId = if (publicId > 0L) publicId else directFallbackUrl.hashCode().toLong().let { if (it < 0) -it else it },
+                isAudioOnly = true,
+                durationSec = durationSec,
+                brandId = brandId,
+                brandTitle = brandTitle,
+                episodeTitle = episodeTitle,
+                mp3Url = directFallbackUrl,
+                allowLocalDownload = directFallbackUrl.isNotBlank(),
+            )
+            val link = effectiveVod.bestDownloadLink(preferAudioOnly = true)
+            if (link == null) {
+                postMessage("Прямая ссылка для сохранения аудио недоступна")
+                return@launch
+            }
+            val rec = downloadManager.enqueueDownload(effectiveVod, link, episodeTitle, imageUrl)
+            postMessage("Аудио сохраняется: ${rec.displayTitle}")
+        }
+    }
+
+    fun requestDownloadEpisode(episode: SmotrimEpisodeCard, askQualityDialog: Boolean = true) {
+        when {
+            episode.hasVideoVod -> requestDownloadVideo(
+                publicId = episode.vodPublicId!!,
+                customTitle = episode.title.ifBlank { episode.displayFullTitle },
+                customImageUrl = episode.imageUrl,
+                askQualityDialog = askQualityDialog,
+            )
+            episode.hasAudioVod -> requestDownloadAudio(
+                publicId = episode.audioPublicId ?: 0L,
+                directFallbackUrl = episode.directAudioUrl,
+                brandId = episode.brandId,
+                brandTitle = episode.brandTitle,
+                episodeTitle = episode.title.ifBlank { episode.displayFullTitle },
+                imageUrl = episode.imageUrl,
+                durationSec = episode.durationSec,
+            )
+            else -> postMessage("У выбранного выпуска нет файла для сохранения")
+        }
+    }
+
+    fun confirmDownloadQuality(link: SmotrimDirectMediaLink) {
+        val dlg = _downloadPickerState.value ?: return
+        _downloadPickerState.value = null
+        val rec = downloadManager.enqueueDownload(
+            vod = dlg.vod,
+            chosenLink = link,
+            customEpisodeTitle = dlg.customEpisodeTitle,
+            customImageUrl = dlg.customImageUrl,
+        )
+        postMessage("Сохранение на носитель: ${rec.displayTitle} (${rec.qualityLabel})")
+    }
+
+    fun dismissDownloadPicker() {
+        _downloadPickerState.value = null
+    }
+
+    // --- Favorites, Watchlist & Settings ---
+
+    fun toggleFavoriteBrand(card: SmotrimBrandCard) {
+        viewModelScope.launch {
+            val added = userDb.toggleFavorite(
+                FavoriteRecord(
+                    key = "brand:${card.brandId}",
+                    kind = FavoriteKind.BRAND,
+                    entityId = card.brandId,
+                    title = card.title,
+                    subtitle = card.typeName.ifBlank { card.yearLabel },
+                    imageUrl = card.bestImageUrl,
+                    isAudio = card.isAudioProject,
+                ),
+            )
+            postMessage(if (added) "Добавлено в Избранное: ${card.title}" else "Убрано из Избранного: ${card.title}")
+        }
+    }
+
+    fun toggleFavoriteChannel(channel: SmotrimChannelCard) {
+        viewModelScope.launch {
+            val added = userDb.toggleFavorite(
+                FavoriteRecord(
+                    key = "channel:${channel.channelId}",
+                    kind = FavoriteKind.CHANNEL,
+                    entityId = channel.channelId,
+                    title = channel.title,
+                    subtitle = channel.subtitle,
+                    imageUrl = channel.imageUrl,
+                    isAudio = channel.isRadio,
+                ),
+            )
+            postMessage(if (added) "Канал в Избранном: ${channel.title}" else "Канал убран из Избранного")
+        }
+    }
+
+    fun toggleFavoritePerson(person: SmotrimPersonCard) {
+        viewModelScope.launch {
+            val added = userDb.toggleFavorite(
+                FavoriteRecord(
+                    key = "person:${person.personId}",
+                    kind = FavoriteKind.PERSON,
+                    entityId = person.personId,
+                    title = person.fullName,
+                    subtitle = person.activity,
+                    imageUrl = person.avatarUrl,
+                ),
+            )
+            postMessage(if (added) "Персона в Избранном: ${person.fullName}" else "Убрано из Избранного")
+        }
+    }
+
+    fun toggleWatchlistEpisode(episode: SmotrimEpisodeCard) {
+        val workId = episode.watchWorkId ?: "episode:${episode.episodeId}"
+        viewModelScope.launch {
+            val added = userDb.toggleWatchlist(
+                WatchlistRecord(
+                    workId = workId,
+                    brandId = episode.brandId,
+                    publicId = episode.vodPublicId ?: episode.audioPublicId,
+                    isAudio = !episode.hasVideoVod && episode.hasAudioVod,
+                    title = episode.displayFullTitle,
+                    subtitle = episode.airDateFormatted.ifBlank { episode.brandTitle },
+                    imageUrl = episode.imageUrl,
+                    durationSec = episode.durationSec,
+                ),
+            )
+            postMessage(if (added) "Отложено в «Позже»" else "Убрано из «Позже»")
+        }
+    }
+
+    fun setHideRegionalContent(hide: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.update { it.copy(hideRegionalContent = hide) }
+            refreshChannelsList()
+            refreshHomeShelves(silentIfCached = false)
+            loadCatalogCategory(_catalogState.value.selectedCategory)
+        }
+    }
+
+    fun setTvUiMode(mode: TvUiMode) {
+        viewModelScope.launch { settingsRepo.update { it.copy(tvUiMode = mode) } }
+    }
+
+    fun setPlayerMode(mode: PlayerPreferenceMode) {
+        viewModelScope.launch { settingsRepo.update { it.copy(playerMode = mode) } }
+    }
+
+    fun cyclePlayerMode() {
+        val order = PlayerPreferenceMode.entries
+        val cur = settingsFlow.value.playerMode
+        val next = order[(order.indexOf(cur) + 1) % order.size]
+        setPlayerMode(next)
+    }
+
+    fun setPreferredStreamQuality(q: PreferredQuality) {
+        viewModelScope.launch { settingsRepo.update { it.copy(preferredStreamQuality = q) } }
+    }
+
+    fun setPreferredDownloadQuality(q: PreferredQuality) {
+        viewModelScope.launch { settingsRepo.update { it.copy(preferredDownloadQuality = q) } }
+    }
+
+    fun setOrganizeDownloadsByBrand(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.update { it.copy(organizeDownloadsByBrandFolder = enabled) } }
+    }
+
+    fun setCustomDownloadDirectoryPath(path: String) {
+        viewModelScope.launch {
+            settingsRepo.update { it.copy(customDownloadDirectoryPath = path.trim(), customDownloadTreeUri = "") }
+        }
+    }
+
+    fun setCustomDownloadTreeUri(uriString: String) {
+        viewModelScope.launch {
+            settingsRepo.update { it.copy(customDownloadTreeUri = uriString.trim(), customDownloadDirectoryPath = "") }
+        }
+    }
+
+    fun setActivePlaybackTarget(targetId: String) {
+        viewModelScope.launch { settingsRepo.update { it.copy(activePlaybackTargetId = targetId) } }
+    }
+
+    fun setPreferredExternalPlayerId(playerId: String) {
+        viewModelScope.launch { settingsRepo.update { it.copy(preferredExternalPlayerId = playerId) } }
+    }
+}
