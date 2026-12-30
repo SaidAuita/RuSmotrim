@@ -45,6 +45,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -197,6 +202,7 @@ fun TvLampaSidebar(
     currentSection: TvLampaSection,
     isOpen: Boolean,
     alwaysOpen: Boolean,
+    onCloseSidebar: (() -> Unit)? = null,
     onSelectSection: (TvLampaSection) -> Unit,
 ) {
     if (!isOpen && !alwaysOpen) return
@@ -214,6 +220,18 @@ fun TvLampaSidebar(
             .width(210.dp)
             .fillMaxHeight()
             .background(Color(0xFF0F1727))
+            .onPreviewKeyEvent { ev ->
+                if (!alwaysOpen &&
+                    onCloseSidebar != null &&
+                    ev.type == KeyEventType.KeyDown &&
+                    ev.key == Key.DirectionRight
+                ) {
+                    onCloseSidebar()
+                    true
+                } else {
+                    false
+                }
+            }
             .verticalScroll(rememberScrollState())
             .padding(vertical = 8.dp, horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),

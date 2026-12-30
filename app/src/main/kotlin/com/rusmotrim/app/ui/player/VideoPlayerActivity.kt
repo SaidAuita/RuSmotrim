@@ -71,6 +71,15 @@ class VideoPlayerActivity : AppCompatActivity() {
     private var currentIdx: Int = 0
 
     private val handler = Handler(Looper.getMainLooper())
+    private var backPressedDown = false
+    private var backLongPressConsumed = false
+    private val longBackExitRunnable = Runnable {
+        if (backPressedDown) {
+            backLongPressConsumed = true
+            saveCurrentProgress()
+            finishAffinity()
+        }
+    }
     private val progressRunnable = object : Runnable {
         override fun run() {
             saveCurrentProgress()
@@ -316,6 +325,35 @@ class VideoPlayerActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    if (event.repeatCount == 0) {
+                        backPressedDown = true
+                        backLongPressConsumed = false
+                        handler.removeCallbacks(longBackExitRunnable)
+                        handler.postDelayed(longBackExitRunnable, 520L)
+                    } else if (!backLongPressConsumed &&
+                        ((event.flags and KeyEvent.FLAG_LONG_PRESS) != 0 || (event.eventTime - event.downTime) >= 500L)
+                    ) {
+                        backLongPressConsumed = true
+                        handler.removeCallbacks(longBackExitRunnable)
+                        saveCurrentProgress()
+                        finishAffinity()
+                        return true
+                    }
+                    if (backLongPressConsumed) return true
+                }
+                KeyEvent.ACTION_UP -> {
+                    backPressedDown = false
+                    handler.removeCallbacks(longBackExitRunnable)
+                    if (backLongPressConsumed) {
+                        backLongPressConsumed = false
+                        return true
+                    }
+                }
+            }
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             val p = exoPlayer
             if (p != null && !playerView.isControllerFullyVisible) {

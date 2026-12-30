@@ -1,9 +1,12 @@
 package com.rusmotrim.app
 
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -119,8 +122,46 @@ enum class RemoteColorKey { RED, GREEN, YELLOW, BLUE }
 
 class MainActivity : ComponentActivity() {
     private val remoteColorKeys = MutableSharedFlow<RemoteColorKey>(extraBufferCapacity = 4)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var backPressedDown = false
+    private var backLongPressConsumed = false
+    private val longBackExitRunnable = Runnable {
+        if (backPressedDown) {
+            backLongPressConsumed = true
+            finishAffinity()
+        }
+    }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    if (event.repeatCount == 0) {
+                        backPressedDown = true
+                        backLongPressConsumed = false
+                        mainHandler.removeCallbacks(longBackExitRunnable)
+                        mainHandler.postDelayed(longBackExitRunnable, 520L)
+                    } else if (!backLongPressConsumed &&
+                        ((event.flags and KeyEvent.FLAG_LONG_PRESS) != 0 || (event.eventTime - event.downTime) >= 500L)
+                    ) {
+                        backLongPressConsumed = true
+                        mainHandler.removeCallbacks(longBackExitRunnable)
+                        finishAffinity()
+                        return true
+                    }
+                    if (backLongPressConsumed) return true
+                }
+                KeyEvent.ACTION_UP -> {
+                    backPressedDown = false
+                    mainHandler.removeCallbacks(longBackExitRunnable)
+                    if (backLongPressConsumed) {
+                        backLongPressConsumed = false
+                        return true
+                    }
+                }
+            }
+        }
+
         val colorKey = when {
             event.keyCode == KeyEvent.KEYCODE_PROG_RED ||
                 event.keyCode == KeyEvent.KEYCODE_MENU ||
@@ -138,6 +179,11 @@ class MainActivity : ComponentActivity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -626,17 +672,18 @@ private fun RuSmotrimAdaptiveRoot(
                     else -> {
                         saveableStateHolder.SaveableStateProvider("main_root_screen") {
                             if (useTvInterface) {
-                    BackHandler(
-                        enabled = !tvSidebarOpen &&
-                            tvSection != TvLampaSection.HOME &&
-                            activeBrandDetail == null &&
-                            activePersonDetail == null &&
-                            downloadPicker == null &&
-                            !showTargetPicker,
-                    ) {
-                        tvSidebarOpen = true
-                    }
-                    BackHandler(enabled = tvSidebarOpen) { tvSidebarOpen = false }
+                                // Short Back in content opens left sidebar; short Back when sidebar is already open exits app cleanly (no loop!).
+                                // Holding Back (~0.5s) exits immediately from ANY screen via MainActivity.dispatchKeyEvent.
+                                BackHandler(
+                                    enabled = !tvSidebarOpen &&
+                                        downloadPicker == null &&
+                                        !showTargetPicker,
+                                ) {
+                                    tvSidebarOpen = true
+                                }
+                                BackHandler(enabled = tvSidebarOpen) {
+                                    (context as? Activity)?.finish()
+                                }
                     Column(modifier = Modifier.fillMaxSize()) {
                         TvLampaTopBar(
                             currentSection = tvSection,
@@ -656,6 +703,7 @@ private fun RuSmotrimAdaptiveRoot(
                                 currentSection = tvSection,
                                 isOpen = tvSidebarOpen,
                                 alwaysOpen = false,
+                                onCloseSidebar = { tvSidebarOpen = false },
                                 onSelectSection = { sec ->
                                     tvSection = sec
                                     tvSidebarOpen = false
