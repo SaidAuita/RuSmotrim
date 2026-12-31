@@ -29,6 +29,8 @@ def publish_huggingface(ver: str, code: int, notes: str, repo_id: str) -> None:
     rel_dir = ROOT_DIR / "releases"
     apk_file = rel_dir / f"RuSmotrim-v{ver}.apk"
     win_zip = rel_dir / "windows" / f"RuSmotrim-v{ver}-Win11-Portable.zip"
+    win_exe = rel_dir / "windows" / f"RuSmotrim-v{ver}-Win11-Setup.exe"
+    win_msi = rel_dir / "windows" / f"RuSmotrim-v{ver}-Win11.msi"
     actors_db = rel_dir / "actors.db"
 
     if not apk_file.is_file():
@@ -60,6 +62,10 @@ def publish_huggingface(ver: str, code: int, notes: str, repo_id: str) -> None:
     ]
     if win_zip.is_file():
         ops.append(CommitOperationAdd(path_in_repo=f"app/{win_zip.name}", path_or_fileobj=str(win_zip)))
+    if win_exe.is_file():
+        ops.append(CommitOperationAdd(path_in_repo=f"app/{win_exe.name}", path_or_fileobj=str(win_exe)))
+    if win_msi.is_file():
+        ops.append(CommitOperationAdd(path_in_repo=f"app/{win_msi.name}", path_or_fileobj=str(win_msi)))
     if actors_db.is_file():
         ops.append(CommitOperationAdd(path_in_repo="actors/actors.db", path_or_fileobj=str(actors_db)))
 
@@ -79,17 +85,19 @@ def publish_github(ver: str, notes: str) -> None:
     assets = [
         rel_dir / f"RuSmotrim-v{ver}.apk",
         rel_dir / "windows" / f"RuSmotrim-v{ver}-Win11-Portable.zip",
+        rel_dir / "windows" / f"RuSmotrim-v{ver}-Win11-Setup.exe",
+        rel_dir / "windows" / f"RuSmotrim-v{ver}-Win11.msi",
     ]
     existing_assets = [str(p) for p in assets if p.is_file()]
     check = subprocess.run(["gh", "release", "view", tag], cwd=str(ROOT_DIR), capture_output=True, text=True)
-    if check.returncode == 0:
-        subprocess.run(["gh", "release", "upload", tag, *existing_assets, "--clobber"], cwd=str(ROOT_DIR), check=True)
-    else:
+    if check.returncode != 0:
         subprocess.run(
-            ["gh", "release", "create", tag, *existing_assets, "--title", f"RuSmotrim {tag}", "--notes", notes],
+            ["gh", "release", "create", tag, "--title", f"RuSmotrim {tag}", "--notes", notes],
             cwd=str(ROOT_DIR),
             check=True,
         )
+    for asset_path in existing_assets:
+        subprocess.run(["gh", "release", "upload", tag, asset_path, "--clobber"], cwd=str(ROOT_DIR), check=True)
     print(f"[GitHub OK] Published {tag} to GitHub Releases!")
 
 

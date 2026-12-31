@@ -21,8 +21,8 @@ android {
         applicationId = "com.rusmotrim.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 109
-        versionName = "1.09"
+        versionCode = 110
+        versionName = "1.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {

@@ -1,11 +1,14 @@
 package com.rusmotrim.app.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,14 +19,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -37,11 +44,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +72,7 @@ import com.rusmotrim.app.data.model.SmotrimBrandCard
 import com.rusmotrim.app.data.model.SmotrimEpisodeCard
 import com.rusmotrim.app.data.model.SmotrimPersonCard
 import com.rusmotrim.app.data.model.WatchProgressRecord
+import com.rusmotrim.app.data.model.normalizeCountryNameRu
 import com.rusmotrim.app.ui.BrandDetailUiState
 import com.rusmotrim.app.ui.PersonDetailUiState
 import com.rusmotrim.app.ui.components.DownloadActionChip
@@ -69,6 +81,7 @@ import com.rusmotrim.app.ui.components.SmotrimBrandCardView
 import com.rusmotrim.app.ui.components.SmotrimEpisodeRowCard
 import com.rusmotrim.app.ui.components.SmotrimPersonChipCard
 import com.rusmotrim.app.ui.components.SmotrimPersonPortraitImage
+import com.rusmotrim.app.ui.theme.LocalIsDesktopApp
 import com.rusmotrim.app.ui.theme.LocalIsTvInterface
 import com.rusmotrim.app.ui.theme.SmotrimBgDark
 import com.rusmotrim.app.ui.theme.SmotrimCyan
@@ -81,7 +94,9 @@ import com.rusmotrim.app.ui.theme.TvSafeSearchField
 import com.rusmotrim.app.ui.theme.tvFocusHighlight
 import com.rusmotrim.app.ui.theme.tvNoSelfFocus
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BrandDetailOverlayScreen(
     state: BrandDetailUiState,
@@ -104,9 +119,13 @@ fun BrandDetailOverlayScreen(
     BackHandler(onBack = onBack)
 
     val isTv = LocalIsTvInterface.current
+    val isDesktop = LocalIsDesktopApp.current
     val card = state.detail?.card ?: state.fallbackCard
     val isFav = card != null && ("brand:${card.brandId}" in favoriteKeys)
     val firstPlayable = remember(state.episodes) { state.episodes.firstOrNull { it.hasPlayableMedia } }
+    val detailListState = rememberLazyListState()
+    var isSimilarExpanded by rememberSaveable(state.brandId) { mutableStateOf(false) }
+    var isPersonsExpanded by rememberSaveable(state.brandId) { mutableStateOf(false) }
 
     val backFocusRequester = remember { FocusRequester() }
     val heroPlayFocusRequester = remember { FocusRequester() }
@@ -136,7 +155,8 @@ fun BrandDetailOverlayScreen(
             .fillMaxSize()
             .background(SmotrimBgDark),
     ) {
-        val isCompactPhone = maxWidth < 600.dp
+        val viewportWidth = maxWidth
+        val isCompactPhone = viewportWidth < 600.dp
         val isShortTvViewport = isTv || maxHeight < 660.dp
         val pad = if (isCompactPhone) 12.dp else 18.dp
 
@@ -186,6 +206,7 @@ fun BrandDetailOverlayScreen(
             }
 
             LazyColumn(
+                state = detailListState,
                 modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
                 contentPadding = PaddingValues(horizontal = pad, vertical = if (isShortTvViewport) 10.dp else 14.dp),
                 verticalArrangement = Arrangement.spacedBy(if (isShortTvViewport) 10.dp else 14.dp),
@@ -255,7 +276,8 @@ fun BrandDetailOverlayScreen(
 
                                     val metaLine = buildList {
                                         if (card.yearLabel.isNotBlank()) add(card.yearLabel)
-                                        state.detail?.countries?.takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
+                                        state.detail?.countries?.map(::normalizeCountryNameRu)?.filter { it.isNotBlank() }?.distinct()
+                                            ?.takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
                                         state.detail?.genres?.takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
                                         card.channels.firstOrNull()?.title?.takeIf { it.isNotBlank() }?.let(::add)
                                     }.joinToString(" • ")
@@ -331,22 +353,122 @@ fun BrandDetailOverlayScreen(
                     }
                 }
 
-                // Cast / Hosts strip
+                // Cast / Hosts strip (clickable header to expand all + Desktop scroll arrows)
                 val persons = state.detail?.persons.orEmpty()
                 if (persons.isNotEmpty()) {
                     item(key = "persons_strip") {
+                        val personsRowState = rememberLazyListState()
+                        val scope = rememberCoroutineScope()
+                        val canScrollLeft by remember { derivedStateOf { personsRowState.firstVisibleItemIndex > 0 || personsRowState.firstVisibleItemScrollOffset > 0 } }
+                        val canScrollRight by remember { derivedStateOf { personsRowState.canScrollForward } }
+
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Участники, ведущие и актёры", fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                items(persons, key = { it.personId }) { per ->
-                                    SmotrimPersonChipCard(
-                                        person = per,
-                                        imageLoader = imageLoader,
-                                        onClick = { onOpenPerson(per) },
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                        .clickable { isPersonsExpanded = !isPersonsExpanded }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = "Участники, ведущие и актёры (${persons.size})",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.5.sp,
                                     )
+                                    Text(
+                                        text = if (isPersonsExpanded) "▴" else "›",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 17.sp,
+                                        color = SmotrimCyan,
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (!isPersonsExpanded && isDesktop && !isTv && (canScrollLeft || canScrollRight)) {
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    personsRowState.animateScrollToItem((personsRowState.firstVisibleItemIndex - 4).coerceAtLeast(0))
+                                                }
+                                            },
+                                            enabled = canScrollLeft,
+                                            modifier = Modifier.size(30.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                                contentDescription = "Влево",
+                                                tint = if (canScrollLeft) SmotrimCyan else Color(0xFF44536B),
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    personsRowState.animateScrollToItem(
+                                                        (personsRowState.firstVisibleItemIndex + 4).coerceAtMost((persons.size - 1).coerceAtLeast(0)),
+                                                    )
+                                                }
+                                            },
+                                            enabled = canScrollRight,
+                                            modifier = Modifier.size(30.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = "Вправо",
+                                                tint = if (canScrollRight) SmotrimCyan else Color(0xFF44536B),
+                                            )
+                                        }
+                                    }
+                                    if (persons.size > 5) {
+                                        TextButton(
+                                            onClick = { isPersonsExpanded = !isPersonsExpanded },
+                                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                        ) {
+                                            Text(
+                                                text = if (isPersonsExpanded) "Свернуть" else "Все (${persons.size}) ›",
+                                                color = SmotrimCyan,
+                                                fontSize = 12.sp,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (isPersonsExpanded) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    persons.forEach { per ->
+                                        SmotrimPersonChipCard(
+                                            person = per,
+                                            imageLoader = imageLoader,
+                                            onClick = { onOpenPerson(per) },
+                                        )
+                                    }
+                                }
+                            } else {
+                                LazyRow(
+                                    state = personsRowState,
+                                    modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(persons, key = { it.personId }) { per ->
+                                        SmotrimPersonChipCard(
+                                            person = per,
+                                            imageLoader = imageLoader,
+                                            onClick = { onOpenPerson(per) },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -416,25 +538,143 @@ fun BrandDetailOverlayScreen(
                     }
                 }
 
-                // Similar Projects
+                // Similar Projects (clickable heading expands full multi-column grid + Desktop ‹/› scroll buttons)
                 val similar = state.detail?.similarBrands.orEmpty()
                 if (similar.isNotEmpty()) {
                     item(key = "similar_brands") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Spacer(Modifier.height(6.dp))
-                            Text("Похожие проекты на «Смотрим»", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        val similarRowState = rememberLazyListState()
+                        val scope = rememberCoroutineScope()
+                        val canScrollLeft by remember { derivedStateOf { similarRowState.firstVisibleItemIndex > 0 || similarRowState.firstVisibleItemScrollOffset > 0 } }
+                        val canScrollRight by remember { derivedStateOf { similarRowState.canScrollForward } }
+                        val gridCols = when {
+                            isCompactPhone -> 2
+                            viewportWidth < 960.dp -> 3
+                            else -> 4
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                items(similar, key = { it.brandId }) { sim ->
-                                    SmotrimBrandCardView(
-                                        brand = sim,
-                                        imageLoader = imageLoader,
-                                        isFavorite = "brand:${sim.brandId}" in favoriteKeys,
-                                        onClick = { onOpenSimilarBrand(sim) },
-                                        modifier = Modifier.width(if (isCompactPhone) 200.dp else 240.dp),
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                        .clickable { isSimilarExpanded = !isSimilarExpanded }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = "Похожие проекты на «Смотрим» (${similar.size})",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp,
                                     )
+                                    Text(
+                                        text = if (isSimilarExpanded) "▴" else "›",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 18.sp,
+                                        color = SmotrimCyan,
+                                    )
+                                }
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (!isSimilarExpanded && isDesktop && !isTv && (canScrollLeft || canScrollRight)) {
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    similarRowState.animateScrollToItem((similarRowState.firstVisibleItemIndex - 3).coerceAtLeast(0))
+                                                }
+                                            },
+                                            enabled = canScrollLeft,
+                                            modifier = Modifier.size(30.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                                contentDescription = "Листать влево",
+                                                tint = if (canScrollLeft) SmotrimCyan else Color(0xFF44536B),
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    similarRowState.animateScrollToItem(
+                                                        (similarRowState.firstVisibleItemIndex + 3).coerceAtMost((similar.size - 1).coerceAtLeast(0)),
+                                                    )
+                                                }
+                                            },
+                                            enabled = canScrollRight,
+                                            modifier = Modifier.size(30.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = "Листать вправо",
+                                                tint = if (canScrollRight) SmotrimCyan else Color(0xFF44536B),
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        modifier = Modifier
+                                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                            .clickable { isSimilarExpanded = !isSimilarExpanded },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = SmotrimSurfaceDark,
+                                        border = BorderStroke(1.dp, Color(0xFF2A3954)),
+                                    ) {
+                                        Text(
+                                            text = if (isSimilarExpanded) "Свернуть" else "Раскрыть (${similar.size}) ›",
+                                            color = SmotrimCyan,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (isSimilarExpanded) {
+                                similar.chunked(gridCols).forEach { rowBrands ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        rowBrands.forEach { sim ->
+                                            SmotrimBrandCardView(
+                                                brand = sim,
+                                                imageLoader = imageLoader,
+                                                isFavorite = "brand:${sim.brandId}" in favoriteKeys,
+                                                onClick = { onOpenSimilarBrand(sim) },
+                                                onLongClick = { onToggleFavorite(sim) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                        repeat(gridCols - rowBrands.size) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            } else {
+                                LazyRow(
+                                    state = similarRowState,
+                                    modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    items(similar, key = { it.brandId }) { sim ->
+                                        SmotrimBrandCardView(
+                                            brand = sim,
+                                            imageLoader = imageLoader,
+                                            isFavorite = "brand:${sim.brandId}" in favoriteKeys,
+                                            onClick = { onOpenSimilarBrand(sim) },
+                                            onLongClick = { onToggleFavorite(sim) },
+                                            modifier = Modifier.width(if (isCompactPhone) 200.dp else 240.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

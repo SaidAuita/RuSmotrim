@@ -1,5 +1,6 @@
 package com.rusmotrim.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LiveTv
@@ -97,6 +99,8 @@ fun GlobalSearchScreen(
     downloadsByWorkId: Map<String, LocalDownloadRecord>,
     imageLoader: ImageLoader,
     focusSearchTrigger: Int = 0,
+    returnBackLabel: String? = null,
+    onNavigateBack: (() -> Unit)? = null,
     onQueryChange: (String) -> Unit,
     onSubmitSearch: (String?) -> Unit,
     onClearRecentQueries: () -> Unit,
@@ -112,6 +116,9 @@ fun GlobalSearchScreen(
     onOpenPerson: (SmotrimPersonCard) -> Unit,
     onOpenChannel: (SmotrimChannelCard) -> Unit,
 ) {
+    if (onNavigateBack != null) {
+        BackHandler(onBack = onNavigateBack)
+    }
     val searchFocusRequester = remember { FocusRequester() }
     LaunchedEffect(focusSearchTrigger) {
         if (focusSearchTrigger > 0) {
@@ -143,13 +150,47 @@ fun GlobalSearchScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Search Input Bar (scrolls naturally inside unified LazyColumn on 540dp 1080p TV)
+            // Search Input Bar + Contextual Return Button (← Назад в Эфир и Архив / Кинозал / Главную)
             item(key = "search_input_bar") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (onNavigateBack != null) {
+                        Surface(
+                            modifier = Modifier
+                                .tvFocusHighlight(RoundedCornerShape(12.dp))
+                                .clickable(onClick = onNavigateBack),
+                            shape = RoundedCornerShape(12.dp),
+                            color = SmotrimSurfaceDark,
+                            border = BorderStroke(1.dp, SmotrimCyan),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Назад",
+                                    tint = SmotrimCyan,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = if (!isCompactPhone && !returnBackLabel.isNullOrBlank()) {
+                                        returnBackLabel
+                                    } else {
+                                        "Назад"
+                                    },
+                                    color = SmotrimCyan,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
                     TvSafeSearchField(
                         value = state.query,
                         onValueChange = onQueryChange,

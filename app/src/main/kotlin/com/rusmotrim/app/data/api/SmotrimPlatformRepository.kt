@@ -121,6 +121,8 @@ class SmotrimPlatformRepository(
      * Global multi-entity search across the entire Smotrim platform:
      * combines structured `SearchFloors` (Movies/Series, Programs, Audio/Podcasts, Episodes, News Plots, Persons, Channels, Tags)
      * with deep `episodesFilter` search so exact episode titles are always found.
+     * If a compound multi-title EPG slot (e.g. "Зимняя сказка. Терем-теремок. Падал прошлогодний снег") returns 0 hits,
+     * automatically splits into individual sub-titles and merges results + suggested tags.
      */
     suspend fun searchGlobal(
         query: String,
@@ -132,52 +134,97 @@ class SmotrimPlatformRepository(
             val clean = query.trim()
             if (clean.isEmpty()) return@runCatching SmotrimGlobalSearchResult()
 
-            coroutineScope {
-                val floorsDeferred = async {
-                    runCatching {
-                        val vars = buildJsonObject {
-                            put("text", JsonPrimitive(clean))
-                        }
-                        val raw = executeGraphQlSync(
-                            operationName = OP_SEARCH_FLOORS,
-                            query = QUERY_GLOBAL_SEARCH_FLOORS,
-                            variablesObj = vars,
-                        )
-                        parseGlobalSearchFloorsJson(raw, query = clean, zoneId = zoneId)
-                    }.getOrDefault(SmotrimGlobalSearchResult(query = clean))
-                }
-
-                val episodesDeferred = async {
-                    runCatching {
-                        val vars = buildJsonObject {
-                            put("query", JsonPrimitive(clean))
-                            put("first", JsonPrimitive(firstEpisodes.coerceIn(1, 60)))
-                            put("page", JsonPrimitive(page.coerceAtLeast(1)))
-                        }
-                        val raw = executeGraphQlSync(
-                            operationName = OP_EPISODES_SEARCH,
-                            query = QUERY_SEARCH_EPISODES,
-                            variablesObj = vars,
-                        )
-                        parseEpisodesQueryJson(raw, zoneId = zoneId).episodes
-                    }.getOrDefault(emptyList())
-                }
-
-                val floors = floorsDeferred.await()
-                val deepEpisodes = episodesDeferred.await()
-
-                val mergedEpisodes = (floors.episodes + deepEpisodes)
-                    .distinctBy { ep ->
-                        when {
-                            ep.vodPublicId != null && ep.vodPublicId > 0L -> "v:${ep.vodPublicId}"
-                            ep.audioPublicId != null && ep.audioPublicId > 0L -> "a:${ep.audioPublicId}"
-                            else -> "e:${ep.episodeId}"
-                        }
-                    }
-
-                floors.copy(episodes = mergedEpisodes)
+            val primary = searchSingleQueryInternal(clean, firstEpisodes = firstEpisodes, page = page, zoneId = zoneId)
+            if (primary.totalCount > 0) {
+                return@runCatching primary
             }
+
+            val segments = splitCompoundProgramQuery(clean)
+            if (segments.size < 2) {
+                return@runCatching primary
+            }
+
+            val subResults = coroutineScope {
+                segments.map { seg ->
+                    async {
+                        runCatching {
+                            searchSingleQueryInternal(seg, firstEpisodes = 20, page = 1, zoneId = zoneId)
+                        }.getOrDefault(SmotrimGlobalSearchResult(query = seg))
+                    }
+                }.map { it.await() }
+            }
+
+            val segmentTags = segments.map { SmotrimSearchTag(title = it) }
+            SmotrimGlobalSearchResult(
+                query = clean,
+                suggestedTags = (segmentTags + subResults.flatMap { it.suggestedTags })
+                    .distinctBy { it.title.lowercase() },
+                moviesAndSeries = subResults.flatMap { it.moviesAndSeries }.distinctBy { it.brandId },
+                programs = subResults.flatMap { it.programs }.distinctBy { it.brandId },
+                audioBrands = subResults.flatMap { it.audioBrands }.distinctBy { it.brandId },
+                episodes = subResults.flatMap { it.episodes }.distinctBy { ep ->
+                    when {
+                        ep.vodPublicId != null && ep.vodPublicId > 0L -> "v:${ep.vodPublicId}"
+                        ep.audioPublicId != null && ep.audioPublicId > 0L -> "a:${ep.audioPublicId}"
+                        else -> "e:${ep.episodeId}"
+                    }
+                },
+                plots = subResults.flatMap { it.plots }.distinctBy { it.plotId },
+                persons = subResults.flatMap { it.persons }.distinctBy { it.personId },
+                channels = subResults.flatMap { it.channels }.distinctBy { it.channelId },
+            )
         }
+    }
+
+    private suspend fun searchSingleQueryInternal(
+        clean: String,
+        firstEpisodes: Int,
+        page: Int,
+        zoneId: ZoneId,
+    ): SmotrimGlobalSearchResult = coroutineScope {
+        val floorsDeferred = async {
+            runCatching {
+                val vars = buildJsonObject {
+                    put("text", JsonPrimitive(clean))
+                }
+                val raw = executeGraphQlSync(
+                    operationName = OP_SEARCH_FLOORS,
+                    query = QUERY_GLOBAL_SEARCH_FLOORS,
+                    variablesObj = vars,
+                )
+                parseGlobalSearchFloorsJson(raw, query = clean, zoneId = zoneId)
+            }.getOrDefault(SmotrimGlobalSearchResult(query = clean))
+        }
+
+        val episodesDeferred = async {
+            runCatching {
+                val vars = buildJsonObject {
+                    put("query", JsonPrimitive(clean))
+                    put("first", JsonPrimitive(firstEpisodes.coerceIn(1, 60)))
+                    put("page", JsonPrimitive(page.coerceAtLeast(1)))
+                }
+                val raw = executeGraphQlSync(
+                    operationName = OP_EPISODES_SEARCH,
+                    query = QUERY_SEARCH_EPISODES,
+                    variablesObj = vars,
+                )
+                parseEpisodesQueryJson(raw, zoneId = zoneId).episodes
+            }.getOrDefault(emptyList())
+        }
+
+        val floors = floorsDeferred.await()
+        val deepEpisodes = episodesDeferred.await()
+
+        val mergedEpisodes = (floors.episodes + deepEpisodes)
+            .distinctBy { ep ->
+                when {
+                    ep.vodPublicId != null && ep.vodPublicId > 0L -> "v:${ep.vodPublicId}"
+                    ep.audioPublicId != null && ep.audioPublicId > 0L -> "a:${ep.audioPublicId}"
+                    else -> "e:${ep.episodeId}"
+                }
+            }
+
+        floors.copy(episodes = mergedEpisodes)
     }
 
     /**
@@ -724,6 +771,20 @@ class SmotrimPlatformRepository(
             val m = Regex("""^Age(\d+)$""", RegexOption.IGNORE_CASE).find(t)
             return if (m != null) "${m.groupValues[1]}+" else t
         }
+
+        /**
+         * Splits compound multi-work EPG titles like "Зимняя сказка. Терем-теремок. Падал прошлогодний снег"
+         * into individual searchable titles while ignoring 1-2 letter abbreviations ("им.", "М.", "ч.").
+         */
+        fun splitCompoundProgramQuery(raw: String): List<String> =
+            raw.split(Regex("""(?:\.\s+|/\s*|\s+•\s+|;\s+)"""))
+                .map { it.trim().trim('"', '«', '»', '.') }
+                .filter { seg ->
+                    seg.length >= 4 &&
+                        !seg.matches(Regex("""^(?:серия|выпуск|часть|сезон)\s*\d*$""", RegexOption.IGNORE_CASE))
+                }
+                .distinctBy { it.lowercase() }
+                .take(5)
 
         val BUILTIN_CHANNELS: List<SmotrimChannelCard> = listOf(
             // Федеральные ТВ с 12-дневным архивом

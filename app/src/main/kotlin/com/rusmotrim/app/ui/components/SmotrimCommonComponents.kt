@@ -163,13 +163,15 @@ fun SmotrimBrandCardView(
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val clickMod = if (onLongClick != null) {
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
     Surface(
         modifier = modifier
             .tvCardFocus(RoundedCornerShape(12.dp))
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-            ),
+            .then(clickMod),
         shape = RoundedCornerShape(12.dp),
         color = SmotrimSurfaceDark,
         border = BorderStroke(1.dp, SmotrimCardBorder),

@@ -134,7 +134,40 @@ fun main() {
         var searchTrigger by remember { mutableIntStateOf(0) }
         var cinemaSearchTrigger by remember { mutableIntStateOf(0) }
         var desktopTab by remember { mutableStateOf(DesktopTab.HOME) }
+        var previousDesktopTab by remember { mutableStateOf<DesktopTab?>(null) }
         var tvSection by remember { mutableStateOf(TvLampaSection.HOME) }
+        var previousTvSection by remember { mutableStateOf<TvLampaSection?>(null) }
+
+        val navigateToDesktopTab: (DesktopTab) -> Unit = { nextTab ->
+            if (nextTab == DesktopTab.SEARCH && desktopTab != DesktopTab.SEARCH) {
+                previousDesktopTab = desktopTab
+            } else if (nextTab != DesktopTab.SEARCH) {
+                previousDesktopTab = null
+            }
+            desktopTab = nextTab
+        }
+        val navigateToTvSection: (TvLampaSection) -> Unit = { nextSec ->
+            if (nextSec == TvLampaSection.SEARCH && tvSection != TvLampaSection.SEARCH) {
+                previousTvSection = tvSection
+            } else if (nextSec != TvLampaSection.SEARCH) {
+                previousTvSection = null
+            }
+            tvSection = nextSec
+        }
+        val navigateBackFromSearch: () -> Boolean = {
+            val isTv = vm.settingsFlow.value.tvUiMode == TvUiMode.TV
+            if (isTv && tvSection == TvLampaSection.SEARCH && previousTvSection != null) {
+                tvSection = previousTvSection!!
+                previousTvSection = null
+                true
+            } else if (!isTv && desktopTab == DesktopTab.SEARCH && previousDesktopTab != null) {
+                desktopTab = previousDesktopTab!!
+                previousDesktopTab = null
+                true
+            } else {
+                false
+            }
+        }
 
         if (!isWindowVisible || hasActiveDownloads) {
             Tray(
@@ -186,6 +219,8 @@ fun main() {
                                 } else if (vm.popBrandDetail()) {
                                     true
                                 } else if (vm.closeOpenedCinemaShelf()) {
+                                    true
+                                } else if (navigateBackFromSearch()) {
                                     true
                                 } else {
                                     false
@@ -240,8 +275,8 @@ fun main() {
                                     cinemaSearchTrigger++
                                 } else {
                                     vm.closeAllOverlays()
-                                    desktopTab = DesktopTab.SEARCH
-                                    tvSection = TvLampaSection.SEARCH
+                                    navigateToDesktopTab(DesktopTab.SEARCH)
+                                    navigateToTvSection(TvLampaSection.SEARCH)
                                     searchTrigger++
                                 }
                                 true
@@ -263,9 +298,12 @@ fun main() {
                         composeWindow = window,
                         vm = vm,
                         desktopTab = desktopTab,
-                        onSelectDesktopTab = { desktopTab = it },
+                        previousDesktopTab = previousDesktopTab,
+                        onSelectDesktopTab = navigateToDesktopTab,
                         tvSection = tvSection,
-                        onSelectTvSection = { tvSection = it },
+                        previousTvSection = previousTvSection,
+                        onSelectTvSection = navigateToTvSection,
+                        onNavigateBackFromSearch = { navigateBackFromSearch() },
                         searchFocusTrigger = searchTrigger,
                         cinemaSearchFocusTrigger = cinemaSearchTrigger,
                         onBumpSearchFocus = { searchTrigger++ },
@@ -281,9 +319,12 @@ private fun DesktopSmotrimRoot(
     composeWindow: ComposeWindow,
     vm: SmotrimViewModel,
     desktopTab: DesktopTab,
+    previousDesktopTab: DesktopTab?,
     onSelectDesktopTab: (DesktopTab) -> Unit,
     tvSection: TvLampaSection,
+    previousTvSection: TvLampaSection?,
     onSelectTvSection: (TvLampaSection) -> Unit,
+    onNavigateBackFromSearch: () -> Unit,
     searchFocusTrigger: Int,
     cinemaSearchFocusTrigger: Int,
     onBumpSearchFocus: () -> Unit,
@@ -404,6 +445,8 @@ private fun DesktopSmotrimRoot(
             snackbarHost = { SnackbarHost(snackbarHostState) },
         ) { innerPadding ->
             Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                val tabSaveableHolder = rememberSaveableStateHolder()
+
                 @Composable
                 fun RenderDesktopContent(currentKey: String) {
                     val openSearch = {
@@ -414,6 +457,7 @@ private fun DesktopSmotrimRoot(
                         vm.selectLiveChannel(cid)
                         if (useTvInterface) onSelectTvSection(TvLampaSection.LIVE_TV) else onSelectDesktopTab(DesktopTab.LIVE_TV)
                     }
+                    val searchBackLabel = if (useTvInterface) previousTvSection?.titleRu else previousDesktopTab?.titleRu
                     Column(modifier = Modifier.fillMaxSize()) {
                         activeDuneSession?.let { duneSess ->
                             DuneMiniRemoteBar(
@@ -427,6 +471,7 @@ private fun DesktopSmotrimRoot(
                             )
                         }
                         Box(modifier = Modifier.weight(1f)) {
+                            tabSaveableHolder.SaveableStateProvider("desktop_tab_$currentKey") {
                             when (currentKey) {
                                 "HOME" -> HomeShowcaseScreen(
                                     state = homeState,
@@ -466,6 +511,8 @@ private fun DesktopSmotrimRoot(
                                     downloadsByWorkId = downloadsByWorkId,
                                     imageLoader = vm.imageLoader,
                                     focusSearchTrigger = searchFocusTrigger,
+                                    returnBackLabel = searchBackLabel,
+                                    onNavigateBack = if (searchBackLabel != null) onNavigateBackFromSearch else null,
                                     onQueryChange = { vm.updateSearchQuery(it) },
                                     onSubmitSearch = { vm.submitGlobalSearch(it) },
                                     onClearRecentQueries = vm::clearRecentSearches,
@@ -668,6 +715,7 @@ private fun DesktopSmotrimRoot(
                                         }
                                     },
                                 )
+                            }
                             }
                         }
                     }

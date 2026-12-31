@@ -243,8 +243,9 @@ private fun RuSmotrimAdaptiveRoot(
     }
 
     var mobileTab by rememberSaveable { mutableStateOf(MobileTab.HOME) }
-    var mobileOverlaySection by rememberSaveable { mutableStateOf<String?>(null) } // "HISTORY", "FAVORITES", "SETTINGS"
+    var mobileOverlaySection by rememberSaveable { mutableStateOf<String?>(null) } // "SEARCH", "HISTORY", "FAVORITES", "SETTINGS"
     var tvSection by rememberSaveable { mutableStateOf(TvLampaSection.HOME) }
+    var previousTvSectionForSearch by rememberSaveable { mutableStateOf<TvLampaSection?>(null) }
     var tvSidebarOpen by rememberSaveable { mutableStateOf(false) }
     var showTargetPicker by remember { mutableStateOf(false) }
     var showTvExitDialog by remember { mutableStateOf(false) }
@@ -408,6 +409,7 @@ private fun RuSmotrimAdaptiveRoot(
                         vm.closeAllOverlays()
                         if (useTvInterface) {
                             tvSidebarOpen = false
+                            if (tvSection != TvLampaSection.SEARCH) previousTvSectionForSearch = tvSection
                             tvSection = TvLampaSection.SEARCH
                         } else {
                             mobileOverlaySection = "SEARCH"
@@ -493,12 +495,16 @@ private fun RuSmotrimAdaptiveRoot(
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
+                val tabSaveableHolder = rememberSaveableStateHolder()
+
                 @Composable
                 fun RenderMainBody(
                     openGlobalSearch: () -> Unit,
                     openLiveChannelId: (Int) -> Unit,
                     openCatalog: () -> Unit,
                     openCinemaTab: (CinemaFormatTab) -> Unit,
+                    searchBackLabel: String?,
+                    onNavigateBackFromSearch: (() -> Unit)?,
                     currentKey: String,
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
@@ -514,6 +520,7 @@ private fun RuSmotrimAdaptiveRoot(
                             )
                         }
                         Box(modifier = Modifier.weight(1f)) {
+                            tabSaveableHolder.SaveableStateProvider("android_tab_$currentKey") {
                             when (currentKey) {
                                 "HOME" -> HomeShowcaseScreen(
                                     state = homeState,
@@ -549,6 +556,8 @@ private fun RuSmotrimAdaptiveRoot(
                                     downloadsByWorkId = downloadsByWorkId,
                                     imageLoader = vm.imageLoader,
                                     focusSearchTrigger = searchFocusTrigger,
+                                    returnBackLabel = searchBackLabel,
+                                    onNavigateBack = onNavigateBackFromSearch,
                                     onQueryChange = { vm.updateSearchQuery(it) },
                                     onSubmitSearch = { vm.submitGlobalSearch(it) },
                                     onClearRecentQueries = vm::clearRecentSearches,
@@ -723,6 +732,7 @@ private fun RuSmotrimAdaptiveRoot(
                                     onImportBackup = { runCatching { importBackupLauncher.launch(arrayOf("application/json", "*/*")) } },
                                 )
                             }
+                            }
                         }
                     }
                 }
@@ -790,7 +800,8 @@ private fun RuSmotrimAdaptiveRoot(
                                             }
                                         }
                                         tvSection == TvLampaSection.SEARCH -> {
-                                            tvSection = TvLampaSection.HOME
+                                            tvSection = previousTvSectionForSearch ?: TvLampaSection.HOME
+                                            previousTvSectionForSearch = null
                                         }
                                         else -> {
                                             tvSidebarOpen = true
@@ -807,6 +818,7 @@ private fun RuSmotrimAdaptiveRoot(
                             latestUpdateTag = appUpdateState.latestTag,
                             onToggleSidebar = { tvSidebarOpen = !tvSidebarOpen },
                             onOpenSearch = {
+                                if (tvSection != TvLampaSection.SEARCH) previousTvSectionForSearch = tvSection
                                 tvSection = TvLampaSection.SEARCH
                                 searchFocusTrigger++
                             },
@@ -821,6 +833,11 @@ private fun RuSmotrimAdaptiveRoot(
                                 hasAppUpdate = appUpdateState.hasUpdate,
                                 onCloseSidebar = { tvSidebarOpen = false },
                                 onSelectSection = { sec ->
+                                    if (sec == TvLampaSection.SEARCH && tvSection != TvLampaSection.SEARCH) {
+                                        previousTvSectionForSearch = tvSection
+                                    } else if (sec != TvLampaSection.SEARCH) {
+                                        previousTvSectionForSearch = null
+                                    }
                                     tvSection = sec
                                     tvSidebarOpen = false
                                     if (sec == TvLampaSection.RADIO) {
@@ -834,17 +851,32 @@ private fun RuSmotrimAdaptiveRoot(
                             Box(modifier = Modifier.weight(1f)) {
                                 RenderMainBody(
                                     openGlobalSearch = {
+                                        if (tvSection != TvLampaSection.SEARCH) previousTvSectionForSearch = tvSection
                                         tvSection = TvLampaSection.SEARCH
                                         searchFocusTrigger++
                                     },
                                     openLiveChannelId = { cid ->
+                                        previousTvSectionForSearch = null
                                         vm.selectLiveChannel(cid)
                                         tvSection = TvLampaSection.LIVE_TV
                                     },
-                                    openCatalog = { tvSection = TvLampaSection.CATALOG },
+                                    openCatalog = {
+                                        previousTvSectionForSearch = null
+                                        tvSection = TvLampaSection.CATALOG
+                                    },
                                     openCinemaTab = { cTab ->
+                                        previousTvSectionForSearch = null
                                         vm.selectCinemaTab(cTab)
                                         tvSection = TvLampaSection.CINEMA
+                                    },
+                                    searchBackLabel = previousTvSectionForSearch?.titleRu,
+                                    onNavigateBackFromSearch = if (previousTvSectionForSearch != null) {
+                                        {
+                                            tvSection = previousTvSectionForSearch ?: TvLampaSection.HOME
+                                            previousTvSectionForSearch = null
+                                        }
+                                    } else {
+                                        null
                                     },
                                     currentKey = tvSection.name,
                                 )
@@ -1020,6 +1052,8 @@ private fun RuSmotrimAdaptiveRoot(
                                             vm.selectCinemaTab(cTab)
                                             mobileTab = MobileTab.CINEMA
                                         },
+                                        searchBackLabel = mobileTab.titleRu,
+                                        onNavigateBackFromSearch = { mobileOverlaySection = null },
                                         currentKey = key,
                                     )
                                 }

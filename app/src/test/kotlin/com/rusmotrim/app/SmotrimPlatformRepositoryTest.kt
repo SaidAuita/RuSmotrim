@@ -422,5 +422,11 @@ class SmotrimPlatformRepositoryTest {
             facets = listOf(docFacet),
         )
         assertEquals(0, docState.activeFiltersCount)
+
+        // Verify splitting compound multi-cartoon EPG program slot titles
+        assertEquals(
+            listOf("Зимняя сказка", "Терем-теремок", "Падал прошлогодний снег"),
+            SmotrimPlatformRepository.splitCompoundProgramQuery("Зимняя сказка. Терем-теремок. Падал прошлогодний снег"),
+        )
     }
 }
