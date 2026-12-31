@@ -57,6 +57,12 @@ val syncSharedAppSources by tasks.registering {
                 }
                 dstFile.writeText(content, Charsets.UTF_8)
             }
+        val bundledActors = rootProject.file("app/src/main/assets/actors.db")
+        val desktopActorsRes = project.file("src/main/resources/actors.db")
+        if (bundledActors.isFile && (!desktopActorsRes.isFile || desktopActorsRes.length() != bundledActors.length())) {
+            desktopActorsRes.parentFile?.mkdirs()
+            bundledActors.copyTo(desktopActorsRes, overwrite = true)
+        }
     }
 }
 
@@ -118,7 +124,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "RuSmotrim"
-            packageVersion = "1.06.0"
+            packageVersion = "1.07.0"
             description = "RuSmotrim — Global Search, Live TV, 12-Day Archive, Movies, Series, Radio & Offline Downloader for Smotrim"
             vendor = "RuSmotrim"
             copyright = "Copyright (c) 2026 RuSmotrim"

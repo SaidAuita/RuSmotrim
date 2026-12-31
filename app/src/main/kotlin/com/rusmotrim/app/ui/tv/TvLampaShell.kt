@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -89,6 +91,8 @@ fun TvLampaTopBar(
     activePlaybackTarget: PlaybackTargetItem,
     activeDownloadsCount: Int,
     alwaysOpenSidebar: Boolean,
+    hasAppUpdate: Boolean = false,
+    latestUpdateTag: String = "",
     onToggleSidebar: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenPlaybackTargets: () -> Unit,
@@ -139,6 +143,25 @@ fun TvLampaTopBar(
         )
         Spacer(Modifier.weight(1f))
 
+        if (hasAppUpdate) {
+            Surface(
+                modifier = Modifier
+                    .tvFocusHighlight(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenSettings),
+                color = Color(0xFF163A24),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color(0xFF66BB6A)),
+            ) {
+                Text(
+                    text = "⬇ Обновление ${latestUpdateTag.ifBlank { "" }}".trim(),
+                    color = Color(0xFF81C784),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
+
         if (activeDownloadsCount > 0) {
             Surface(
                 color = Color(0xFF17314A),
@@ -185,7 +208,18 @@ fun TvLampaTopBar(
         }
 
         IconButton(onClick = onOpenSettings, modifier = Modifier.size(38.dp).tvFocusHighlight(CircleShape)) {
-            Icon(Icons.Outlined.Settings, contentDescription = "Настройки")
+            Box {
+                Icon(Icons.Outlined.Settings, contentDescription = "Настройки")
+                if (hasAppUpdate) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF66BB6A)),
+                    )
+                }
+            }
         }
 
         Text(
@@ -202,6 +236,7 @@ fun TvLampaSidebar(
     currentSection: TvLampaSection,
     isOpen: Boolean,
     alwaysOpen: Boolean,
+    hasAppUpdate: Boolean = false,
     onCloseSidebar: (() -> Unit)? = null,
     onSelectSection: (TvLampaSection) -> Unit,
 ) {
@@ -260,9 +295,9 @@ fun TvLampaSidebar(
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
-                        text = sec.titleRu,
-                        color = if (selected) Color.White else Color(0xFFD0DBF0),
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        text = if (sec == TvLampaSection.SETTINGS && hasAppUpdate) "${sec.titleRu} •" else sec.titleRu,
+                        color = if (sec == TvLampaSection.SETTINGS && hasAppUpdate) Color(0xFF81C784) else if (selected) Color.White else Color(0xFFD0DBF0),
+                        fontWeight = if (selected || (sec == TvLampaSection.SETTINGS && hasAppUpdate)) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 13.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.rusmotrim.app.data.dune.DunePlayerProfile
+import com.rusmotrim.app.data.model.AppUpdateSourceMode
+import com.rusmotrim.app.data.model.CustomRemoteColorBindings
 import com.rusmotrim.app.data.model.PlayerPreferenceMode
 import com.rusmotrim.app.data.model.PreferredQuality
 import com.rusmotrim.app.data.model.TvUiMode
@@ -51,6 +53,9 @@ data class SmotrimSettings(
     val recentSearchQueries: List<String> = emptyList(),
     val activePlaybackTargetId: String = LOCAL_DEVICE_TARGET_ID,
     val dunePlayers: List<DunePlayerProfile> = emptyList(),
+    val updateSourceMode: AppUpdateSourceMode = AppUpdateSourceMode.AUTO,
+    val autoCheckAppUpdates: Boolean = true,
+    val remoteColorBindings: CustomRemoteColorBindings = CustomRemoteColorBindings(),
 ) {
     fun buildPlaybackTargets(deviceLabel: String = "Это устройство"): List<PlaybackTargetItem> = buildList {
         add(

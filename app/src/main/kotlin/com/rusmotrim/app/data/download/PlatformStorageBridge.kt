@@ -1,9 +1,16 @@
 package com.rusmotrim.app.data.download
 
+import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
+import com.rusmotrim.app.data.model.AppInstallLaunchResult
 import com.rusmotrim.app.data.settings.SmotrimSettings
 import java.io.File
 import java.io.OutputStream
@@ -89,4 +96,71 @@ object PlatformStorageBridge {
     }
 
     fun openContainingFolderIfSupported(filePath: String): Boolean = false
+
+    val isWindowsDesktop: Boolean = false
+    val isWindowsPortableInstall: Boolean = false
+
+    fun openBundledActorsDbStream(context: Context): java.io.InputStream? =
+        runCatching { context.assets.open("actors.db") }.getOrNull()
+
+    fun launchDownloadedUpdateInstaller(
+        context: Context,
+        updateFile: File,
+        onSeamlessDesktopExit: (() -> Unit)? = null,
+    ): AppInstallLaunchResult {
+        if (!updateFile.exists() || updateFile.length() <= 0L) {
+            return AppInstallLaunchResult.Failed("Файл обновления APK не найден")
+        }
+        runCatching { exportApkCopyToPublicDownloads(context, updateFile) }
+        return try {
+            if (!context.packageManager.canRequestPackageInstalls()) {
+                val permIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(permIntent)
+                AppInstallLaunchResult.NeedsInstallPermission
+            } else {
+                val contentUri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    updateFile,
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(contentUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(installIntent)
+                AppInstallLaunchResult.Launched
+            }
+        } catch (t: Throwable) {
+            AppInstallLaunchResult.Failed(t.message ?: "Не удалось открыть установщик APK")
+        }
+    }
+
+    private fun exportApkCopyToPublicDownloads(context: Context, apkFile: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            runCatching {
+                resolver.delete(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    "${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+                    arrayOf(apkFile.name),
+                )
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, apkFile.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
+            resolver.openOutputStream(uri)?.use { out ->
+                apkFile.inputStream().use { inp -> inp.copyTo(out) }
+            }
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        }
+    }
 }

@@ -22,18 +22,30 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -43,11 +55,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,7 +82,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
 import coil3.request.ImageRequest
+import com.rusmotrim.app.data.actors.SmotrimPersonPhotoKey
 import com.rusmotrim.app.data.dune.DuneIrKey
 import com.rusmotrim.app.data.model.LocalDownloadRecord
 import com.rusmotrim.app.data.model.LocalDownloadStatus
@@ -678,6 +698,41 @@ fun SmotrimPlotRowCard(
 }
 
 @Composable
+fun SmotrimPersonPortraitImage(
+    fullName: String,
+    remoteAvatarUrl: String?,
+    imageLoader: ImageLoader,
+    modifier: Modifier = Modifier,
+    iconSizeDp: Int = 34,
+) {
+    val ctx = LocalContext.current
+    val photoKey = remember(fullName, remoteAvatarUrl) {
+        SmotrimPersonPhotoKey(fullName = fullName, remoteAvatarUrl = remoteAvatarUrl)
+    }
+    SubcomposeAsyncImage(
+        model = ImageRequest.Builder(ctx).data(photoKey).build(),
+        imageLoader = imageLoader,
+        contentDescription = fullName,
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+        loading = {
+            Surface(shape = CircleShape, color = SmotrimSurfaceVariant, modifier = Modifier.fillMaxSize()) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Person, contentDescription = null, tint = SmotrimCyan, modifier = Modifier.size(iconSizeDp.dp))
+                }
+            }
+        },
+        error = {
+            Surface(shape = CircleShape, color = SmotrimSurfaceVariant, modifier = Modifier.fillMaxSize()) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Person, contentDescription = null, tint = SmotrimCyan, modifier = Modifier.size(iconSizeDp.dp))
+                }
+            }
+        },
+    )
+}
+
+@Composable
 fun SmotrimPersonChipCard(
     person: SmotrimPersonCard,
     imageLoader: ImageLoader,
@@ -697,25 +752,13 @@ fun SmotrimPersonChipCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (!person.avatarUrl.isNullOrBlank()) {
-                SmotrimAsyncImage(
-                    url = person.avatarUrl,
-                    imageLoader = imageLoader,
-                    contentDescription = person.fullName,
-                    fallbackTitle = person.fullName,
-                    modifier = Modifier.size(68.dp).clip(CircleShape),
-                )
-            } else {
-                Surface(
-                    shape = CircleShape,
-                    color = SmotrimSurfaceVariant,
-                    modifier = Modifier.size(68.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Filled.Person, contentDescription = null, tint = SmotrimCyan, modifier = Modifier.size(34.dp))
-                    }
-                }
-            }
+            SmotrimPersonPortraitImage(
+                fullName = person.fullName,
+                remoteAvatarUrl = person.avatarUrl,
+                imageLoader = imageLoader,
+                iconSizeDp = 34,
+                modifier = Modifier.size(68.dp).clip(CircleShape),
+            )
             Text(
                 text = person.fullName,
                 fontSize = 12.5.sp,
@@ -918,13 +961,22 @@ fun PlaybackTargetPickerDialog(
 fun DuneMiniRemoteBar(
     session: ActiveDuneSessionState,
     onSendKey: (DuneIrKey) -> Unit,
+    onSeekToSec: (Int) -> Unit = {},
+    onChangeVolume: (Int) -> Unit = {},
+    onToggleMute: () -> Unit = {},
+    onSendToStandby: () -> Unit = {},
     onStop: () -> Unit,
 ) {
+    var showFullRemote by remember { mutableStateOf(false) }
+
     Surface(
         color = Color(0xFF1E190B),
         border = BorderStroke(1.dp, SmotrimGold),
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .clickable { showFullRemote = true },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -942,10 +994,13 @@ fun DuneMiniRemoteBar(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${formatDurationSecRu(session.status.positionSec)} / ${formatDurationSecRu(session.status.durationSec)}",
+                    text = "${formatDurationSecRu(session.status.positionSec)} / ${formatDurationSecRu(session.status.durationSec)} • Пульт Dune",
                     fontSize = 11.sp,
                     color = Color(0xFFD7C89A),
                 )
+            }
+            IconButton(onClick = { showFullRemote = true }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                Icon(Icons.Filled.OpenInFull, contentDescription = "Открыть полный пульт Dune HD", tint = SmotrimCyan)
             }
             IconButton(onClick = { onSendKey(DuneIrKey.PLAY_PAUSE) }, modifier = Modifier.tvFocusHighlight(CircleShape)) {
                 Icon(Icons.Filled.Pause, contentDescription = "Пауза", tint = Color.White)
@@ -955,4 +1010,201 @@ fun DuneMiniRemoteBar(
             }
         }
     }
+
+    if (showFullRemote) {
+        DuneFullRemoteDialog(
+            session = session,
+            onSendKey = onSendKey,
+            onSeekToSec = onSeekToSec,
+            onChangeVolume = onChangeVolume,
+            onToggleMute = onToggleMute,
+            onSendToStandby = onSendToStandby,
+            onStop = {
+                showFullRemote = false
+                onStop()
+            },
+            onDismiss = { showFullRemote = false },
+        )
+    }
+}
+
+@Composable
+fun DuneFullRemoteDialog(
+    session: ActiveDuneSessionState,
+    onSendKey: (DuneIrKey) -> Unit,
+    onSeekToSec: (Int) -> Unit,
+    onChangeVolume: (Int) -> Unit,
+    onToggleMute: () -> Unit,
+    onSendToStandby: () -> Unit,
+    onStop: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val st = session.status
+    var draggingPos by remember(st.positionSec) { mutableFloatStateOf(st.positionSec.toFloat()) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(session.profile.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = SmotrimGold)
+                    Text(session.title, fontSize = 12.sp, color = Color(0xFFB3C0D6), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = onSendToStandby, modifier = Modifier.tvFocusHighlight(CircleShape)) {
+                    Icon(Icons.Filled.PowerSettingsNew, contentDescription = "Сон", tint = Color(0xFFFF8A80))
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (st.durationSec > 0) {
+                    val cur = if (isDragging) draggingPos.toInt() else st.positionSec
+                    Slider(
+                        value = (if (isDragging) draggingPos else st.positionSec.toFloat()).coerceIn(0f, st.durationSec.toFloat()),
+                        onValueChange = {
+                            isDragging = true
+                            draggingPos = it
+                        },
+                        onValueChangeFinished = {
+                            isDragging = false
+                            onSeekToSec(draggingPos.toInt())
+                        },
+                        valueRange = 0f..st.durationSec.toFloat().coerceAtLeast(1f),
+                        colors = SliderDefaults.colors(thumbColor = SmotrimGold, activeTrackColor = SmotrimGold),
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(formatDurationSecRu(cur).ifBlank { "0:00" }, fontSize = 11.5.sp)
+                        Text(formatDurationSecRu(st.durationSec), fontSize = 11.5.sp, color = Color(0xFF9EB1CE))
+                    }
+                }
+
+                // Transport & Seek row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { onSeekToSec((st.positionSec - 30).coerceAtLeast(0)) }) {
+                        Icon(Icons.Filled.FastRewind, contentDescription = "-30 сек")
+                    }
+                    Button(
+                        onClick = { onSendKey(DuneIrKey.PLAY_PAUSE) },
+                        colors = ButtonDefaults.buttonColors(containerColor = SmotrimGold, contentColor = Color(0xFF141820)),
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "Пауза / Старт")
+                    }
+                    IconButton(onClick = { onSeekToSec(st.positionSec + 30) }) {
+                        Icon(Icons.Filled.FastForward, contentDescription = "+30 сек")
+                    }
+                    OutlinedButton(onClick = onStop, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                        Text("Стоп", fontSize = 12.sp, color = Color(0xFFFF8A80))
+                    }
+                }
+
+                // Volume & Audio / Subtitles
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onToggleMute, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            if (st.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = "Mute",
+                            tint = if (st.isMuted) Color(0xFFFF8A80) else SmotrimGold,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { onChangeVolume((st.volume - 5).coerceAtLeast(0)) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Гр. −", fontSize = 11.5.sp) }
+                    Text(if (st.isMuted) "MUTE" else "${st.volume}%", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    OutlinedButton(
+                        onClick = { onChangeVolume((st.volume + 5).coerceAtMost(100)) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Гр. +", fontSize = 11.5.sp) }
+                    IconButton(onClick = { onSendKey(DuneIrKey.AUDIO_CYCLE) }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Filled.Audiotrack, contentDescription = "Аудиодорожка", tint = SmotrimCyan)
+                    }
+                    IconButton(onClick = { onSendKey(DuneIrKey.SUBTITLE_CYCLE) }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Filled.Subtitles, contentDescription = "Субтитры", tint = SmotrimCyan)
+                    }
+                }
+
+                // Navigation row: Назад | PopUp | Инфо | Меню
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        DuneIrKey.RETURN to "Назад",
+                        DuneIrKey.POPUP_MENU to "PopUp",
+                        DuneIrKey.INFO to "Инфо",
+                        DuneIrKey.TOP_MENU to "Меню",
+                    ).forEach { (k, lbl) ->
+                        OutlinedButton(
+                            onClick = { onSendKey(k) },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f),
+                        ) { Text(lbl, fontSize = 11.sp, maxLines = 1) }
+                    }
+                }
+
+                // Cross D-Pad
+                IconButton(onClick = { onSendKey(DuneIrKey.UP) }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Вверх")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { onSendKey(DuneIrKey.LEFT) }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Влево")
+                    }
+                    Button(onClick = { onSendKey(DuneIrKey.ENTER) }, shape = CircleShape) {
+                        Text("OK", fontWeight = FontWeight.Bold)
+                    }
+                    IconButton(onClick = { onSendKey(DuneIrKey.RIGHT) }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Вправо")
+                    }
+                }
+                IconButton(onClick = { onSendKey(DuneIrKey.DOWN) }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Вниз")
+                }
+
+                // 4 Dune Colored Buttons: A (Red) | B (Green) | C (Yellow) | D (Blue)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        Triple(DuneIrKey.COLOR_A_RED, "A", Color(0xFFE53935)),
+                        Triple(DuneIrKey.COLOR_B_GREEN, "B", Color(0xFF43A047)),
+                        Triple(DuneIrKey.COLOR_C_YELLOW, "C", Color(0xFFFDD835)),
+                        Triple(DuneIrKey.COLOR_D_BLUE, "D", Color(0xFF1E88E5)),
+                    ).forEach { (k, lbl, col) ->
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onSendKey(k) },
+                            shape = RoundedCornerShape(8.dp),
+                            color = col.copy(alpha = 0.24f),
+                            border = BorderStroke(1.5.dp, col),
+                        ) {
+                            Box(modifier = Modifier.padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
+                                Text(lbl, fontWeight = FontWeight.ExtraBold, color = Color.White, fontSize = 12.5.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) { Text("Свернуть") }
+        },
+    )
 }

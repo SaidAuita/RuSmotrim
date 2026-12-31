@@ -42,11 +42,18 @@ enum class DuneIrKey(val hexCode: String) {
     INFO("AF50BF00"),
     PLAY_PAUSE("E51ABF00"),
     STOP("E619BF00"),
+    CHAPTER_PREV("B34CBF00"),
+    CHAPTER_NEXT("B44BBF00"),
     AUDIO_CYCLE("BB44BF00"),
     SUBTITLE_CYCLE("AB54BF00"),
     MUTE_TOGGLE("B946BF00"),
     VOLUME_UP("AD52BF00"),
     VOLUME_DOWN("AC53BF00"),
+    STANDBY("E31CBF00"),
+    COLOR_A_RED("EF10BF00"),
+    COLOR_B_GREEN("EE11BF00"),
+    COLOR_C_YELLOW("ED12BF00"),
+    COLOR_D_BLUE("EC13BF00"),
 }
 
 data class DuneStatus(
@@ -166,6 +173,30 @@ class DuneIpControlClient(
         withContext(Dispatchers.IO) {
             runCatching {
                 sendCommand(profile, "cmd=main_screen")
+                Unit
+            }
+        }
+
+    suspend fun setVolume(profile: DunePlayerProfile, percent: Int): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                sendCommand(profile, "cmd=set_playback_state&volume=${percent.coerceIn(0, 100)}")
+                Unit
+            }
+        }
+
+    suspend fun setMute(profile: DunePlayerProfile, muted: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                sendCommand(profile, "cmd=set_playback_state&mute=${if (muted) 1 else 0}")
+                Unit
+            }
+        }
+
+    suspend fun sendToStandby(profile: DunePlayerProfile): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                sendCommand(profile, "cmd=standby")
                 Unit
             }
         }

@@ -8,6 +8,9 @@ import com.rusmotrim.app.data.api.SmotrimPlatformRepository
 import com.rusmotrim.app.data.dune.DuneIrKey
 import com.rusmotrim.app.data.dune.DunePlayerProfile
 import com.rusmotrim.app.data.dune.DuneStatus
+import com.rusmotrim.app.data.model.AppInstallLaunchResult
+import com.rusmotrim.app.data.model.AppUpdateSourceMode
+import com.rusmotrim.app.data.model.CustomRemoteColorBindings
 import com.rusmotrim.app.data.model.FavoriteKind
 import com.rusmotrim.app.data.model.FavoriteRecord
 import com.rusmotrim.app.data.model.LocalDownloadRecord
@@ -16,6 +19,9 @@ import com.rusmotrim.app.data.model.PlayableMediaItem
 import com.rusmotrim.app.data.model.PlaybackSession
 import com.rusmotrim.app.data.model.PlayerPreferenceMode
 import com.rusmotrim.app.data.model.PreferredQuality
+import com.rusmotrim.app.data.model.RemoteColorKey
+import com.rusmotrim.app.data.model.RemoteKeyBinding
+import com.rusmotrim.app.data.model.SmotrimAppUpdateState
 import com.rusmotrim.app.data.model.SmotrimBrandCard
 import com.rusmotrim.app.data.model.SmotrimBrandCategory
 import com.rusmotrim.app.data.model.SmotrimBrandDetail
@@ -161,6 +167,8 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
     val settingsRepo = container.settingsRepository
     val downloadManager = container.downloadManager
     val duneClient = container.duneClient
+    val actorsRepository = container.actorsRepository
+    val appUpdater = container.appUpdater
     val imageLoader = container.imageLoader
 
     private val snapshotJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -207,6 +215,12 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
     private val _isDiscoveringDune = MutableStateFlow(false)
     val isDiscoveringDuneFlow: StateFlow<Boolean> = _isDiscoveringDune.asStateFlow()
 
+    private val _appUpdateState = MutableStateFlow(SmotrimAppUpdateState())
+    val appUpdateStateFlow: StateFlow<SmotrimAppUpdateState> = _appUpdateState.asStateFlow()
+
+    private val _actorsCountFlow = MutableStateFlow(0)
+    val actorsCountFlow: StateFlow<Int> = _actorsCountFlow.asStateFlow()
+
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
 
@@ -222,9 +236,21 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
         refreshHomeShelves(silentIfCached = true)
         loadCatalogCategory(SmotrimBrandCategory.ALL)
         viewModelScope.launch {
-            val initialCid = settingsRepo.getSnapshot().lastSelectedChannelId
+            val snap = settingsRepo.getSnapshot()
             refreshChannelsList()
-            selectLiveChannel(initialCid)
+            selectLiveChannel(snap.lastSelectedChannelId)
+        }
+        // Warm up offline actors.db (10,009 Soviet/Russian/World portraits) in background
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            actorsRepository.getActorPhotoBytes("михаил пуговкин")
+            _actorsCountFlow.value = actorsRepository.totalActorsCount
+        }
+        // Automatic 2-source (GitHub + Hugging Face) update check on startup
+        viewModelScope.launch {
+            delay(2_800L)
+            if (settingsRepo.getSnapshot().autoCheckAppUpdates) {
+                checkAppUpdate(silent = true)
+            }
         }
     }
 
@@ -1077,6 +1103,43 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { duneClient.sendIrKey(sess.profile, key) }
     }
 
+    fun seekDuneToSec(positionSec: Int) {
+        val sess = _activeDuneSession.value ?: return
+        viewModelScope.launch {
+            duneClient.seekToSecond(sess.profile, positionSec)
+            val st = duneClient.getStatus(sess.profile)
+            if (st.isOnline) _activeDuneSession.value = sess.copy(status = st)
+        }
+    }
+
+    fun setDuneVolume(volumePercent: Int) {
+        val sess = _activeDuneSession.value ?: return
+        viewModelScope.launch {
+            duneClient.setVolume(sess.profile, volumePercent)
+            val st = duneClient.getStatus(sess.profile)
+            if (st.isOnline) _activeDuneSession.value = sess.copy(status = st)
+        }
+    }
+
+    fun toggleDuneMute() {
+        val sess = _activeDuneSession.value ?: return
+        viewModelScope.launch {
+            duneClient.setMute(sess.profile, !sess.status.isMuted)
+            val st = duneClient.getStatus(sess.profile)
+            if (st.isOnline) _activeDuneSession.value = sess.copy(status = st)
+        }
+    }
+
+    fun sendDuneToStandby() {
+        val sess = _activeDuneSession.value ?: return
+        dunePollJob?.cancel()
+        _activeDuneSession.value = null
+        viewModelScope.launch {
+            duneClient.sendToStandby(sess.profile)
+            postMessage("${sess.profile.name} переведён в режим ожидания")
+        }
+    }
+
     fun stopDuneSession() {
         val sess = _activeDuneSession.value ?: return
         dunePollJob?.cancel()
@@ -1365,5 +1428,111 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
 
     fun setPreferredExternalPlayerId(playerId: String) {
         viewModelScope.launch { settingsRepo.update { it.copy(preferredExternalPlayerId = playerId) } }
+    }
+
+    // --- Dual-Source App Updates (GitHub + Hugging Face) ---
+
+    fun setAppUpdateSourceMode(mode: AppUpdateSourceMode) {
+        viewModelScope.launch { settingsRepo.update { it.copy(updateSourceMode = mode) } }
+    }
+
+    fun setAutoCheckAppUpdates(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.update { it.copy(autoCheckAppUpdates = enabled) } }
+    }
+
+    fun checkAppUpdate(silent: Boolean = false) {
+        if (_appUpdateState.value.isChecking || _appUpdateState.value.isDownloading) return
+        _appUpdateState.update { it.copy(isChecking = true, errorMessage = "") }
+        viewModelScope.launch {
+            val mode = settingsRepo.getSnapshot().updateSourceMode
+            val result = appUpdater.checkForUpdate(mode)
+            _appUpdateState.value = result
+            if (result.hasUpdate) {
+                postMessage("Доступно обновление RuSmotrim ${result.latestTag} (${result.sourceLabel})")
+            } else if (!silent) {
+                if (result.errorMessage.isNotBlank()) postMessage(result.errorMessage)
+                else if (result.statusMessage.isNotBlank()) postMessage(result.statusMessage)
+            }
+        }
+    }
+
+    fun downloadAndInstallAppUpdate(onSeamlessDesktopExit: (() -> Unit)? = null) {
+        val cur = _appUpdateState.value
+        if (cur.isDownloading || !cur.hasUpdate) return
+
+        val existingFile = cur.downloadedFilePath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
+        if (existingFile != null) {
+            launchUpdateFile(existingFile, onSeamlessDesktopExit)
+            return
+        }
+
+        _appUpdateState.update {
+            it.copy(isDownloading = true, downloadProgress = 0f, downloadSpeedBytesPerSec = 0L, errorMessage = "")
+        }
+        viewModelScope.launch {
+            appUpdater.downloadUpdate(cur) { progress, speed ->
+                _appUpdateState.update {
+                    it.copy(downloadProgress = progress, downloadSpeedBytesPerSec = speed)
+                }
+            }.onSuccess { file ->
+                _appUpdateState.update {
+                    it.copy(
+                        isDownloading = false,
+                        downloadProgress = 1f,
+                        downloadedFilePath = file.absolutePath,
+                        statusMessage = "Пакет ${file.name} скачан, запускаю установку…",
+                    )
+                }
+                launchUpdateFile(file, onSeamlessDesktopExit)
+            }.onFailure { err ->
+                val msg = err.message ?: "Ошибка скачивания обновления"
+                _appUpdateState.update { it.copy(isDownloading = false, errorMessage = msg) }
+                postMessage(msg)
+            }
+        }
+    }
+
+    fun installDownloadedAppUpdate(onSeamlessDesktopExit: (() -> Unit)? = null) {
+        val path = _appUpdateState.value.downloadedFilePath ?: return
+        val file = File(path)
+        if (!file.isFile) {
+            postMessage("Скачанный файл обновления не найден, запустите скачивание заново")
+            return
+        }
+        launchUpdateFile(file, onSeamlessDesktopExit)
+    }
+
+    private fun launchUpdateFile(file: File, onSeamlessDesktopExit: (() -> Unit)?) {
+        when (val res = appUpdater.launchInstaller(file, onSeamlessDesktopExit)) {
+            is AppInstallLaunchResult.Launched -> Unit
+            is AppInstallLaunchResult.NeedsInstallPermission -> {
+                postMessage("Разрешите установку из этого источника и нажмите «Установить скачанный пакет»")
+            }
+            is AppInstallLaunchResult.Failed -> {
+                postMessage(res.message)
+            }
+        }
+    }
+
+    // --- Custom Remote Colored Button Bindings ---
+
+    fun setCustomRemoteColorBinding(color: RemoteColorKey, binding: RemoteKeyBinding) {
+        viewModelScope.launch {
+            settingsRepo.update { cur ->
+                cur.copy(remoteColorBindings = cur.remoteColorBindings.withBinding(color, binding))
+            }
+            if (binding.isConfigured) {
+                postMessage("${color.titleRu} → назначена кнопка ${binding.displaySummaryRu}")
+            } else {
+                postMessage("${color.titleRu} → сброшена по умолчанию")
+            }
+        }
+    }
+
+    fun resetCustomRemoteColorBindings() {
+        viewModelScope.launch {
+            settingsRepo.update { it.copy(remoteColorBindings = CustomRemoteColorBindings()) }
+            postMessage("Цветные кнопки пульта сброшены по умолчанию")
+        }
     }
 }

@@ -67,6 +67,7 @@ import com.rusmotrim.app.ui.components.SmotrimAsyncImage
 import com.rusmotrim.app.ui.components.SmotrimBrandCardView
 import com.rusmotrim.app.ui.components.SmotrimEpisodeRowCard
 import com.rusmotrim.app.ui.components.SmotrimPersonChipCard
+import com.rusmotrim.app.ui.components.SmotrimPersonPortraitImage
 import com.rusmotrim.app.ui.theme.LocalIsTvInterface
 import com.rusmotrim.app.ui.theme.SmotrimBgDark
 import com.rusmotrim.app.ui.theme.SmotrimCyan
@@ -516,21 +517,13 @@ fun PersonDetailOverlayScreen(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalAlignment = Alignment.Top,
                     ) {
-                        if (!person.avatarUrl.isNullOrBlank()) {
-                            SmotrimAsyncImage(
-                                url = person.avatarUrl,
-                                imageLoader = imageLoader,
-                                contentDescription = person.fullName,
-                                fallbackTitle = person.fullName,
-                                modifier = Modifier.size(96.dp).clip(CircleShape),
-                            )
-                        } else {
-                            Surface(shape = CircleShape, color = SmotrimSurfaceVariant, modifier = Modifier.size(96.dp)) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.Person, contentDescription = null, tint = SmotrimCyan, modifier = Modifier.size(44.dp))
-                                }
-                            }
-                        }
+                        SmotrimPersonPortraitImage(
+                            fullName = person.fullName,
+                            remoteAvatarUrl = person.avatarUrl,
+                            imageLoader = imageLoader,
+                            iconSizeDp = 44,
+                            modifier = Modifier.size(96.dp).clip(CircleShape),
+                        )
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(person.fullName, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                             if (person.activity.isNotBlank()) {

@@ -135,7 +135,7 @@ class SmotrimPlatformRepositoryTest {
         assertEquals(1, parsed.audioBrands.size)
         assertEquals(2, parsed.plots.size)
         assertEquals(1, parsed.persons.size)
-        assertEquals("Урсуляк Сергей Владимирович", parsed.persons.first().fullName)
+        assertEquals("Сергей Урсуляк", parsed.persons.first().fullName)
 
         // With hideRegional = true, regional plot is hidden
         val hiddenReg = parsed.filtered(hideRegional = true)

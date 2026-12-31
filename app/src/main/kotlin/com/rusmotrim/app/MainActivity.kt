@@ -5,8 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -24,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
@@ -33,14 +32,17 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -59,6 +61,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -75,6 +79,7 @@ import com.rusmotrim.app.data.model.LocalDownloadStatus
 import com.rusmotrim.app.data.model.PlayableMediaItem
 import com.rusmotrim.app.data.model.PlaybackSession
 import com.rusmotrim.app.data.model.PlayerPreferenceMode
+import com.rusmotrim.app.data.model.RemoteColorKey
 import com.rusmotrim.app.data.model.SmotrimChannelGroup
 import com.rusmotrim.app.data.model.TvUiMode
 import com.rusmotrim.app.ui.PlaybackLaunchCommand
@@ -103,9 +108,12 @@ import com.rusmotrim.app.ui.theme.RuSmotrimTheme
 import com.rusmotrim.app.ui.theme.SmotrimBgDark
 import com.rusmotrim.app.ui.theme.SmotrimCyan
 import com.rusmotrim.app.ui.theme.SmotrimSurfaceDark
+import com.rusmotrim.app.ui.theme.tvFocusHighlight
+import com.rusmotrim.app.ui.tv.RemoteKeyCaptureBus
 import com.rusmotrim.app.ui.tv.TvLampaSection
 import com.rusmotrim.app.ui.tv.TvLampaSidebar
 import com.rusmotrim.app.ui.tv.TvLampaTopBar
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
@@ -118,72 +126,62 @@ private enum class MobileTab(val titleRu: String, val icon: ImageVector) {
     DOWNLOADS("Загрузки", Icons.Filled.Download),
 }
 
-enum class RemoteColorKey { RED, GREEN, YELLOW, BLUE }
-
 class MainActivity : ComponentActivity() {
+    private val longBackExitRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val remoteColorKeys = MutableSharedFlow<RemoteColorKey>(extraBufferCapacity = 4)
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var backPressedDown = false
-    private var backLongPressConsumed = false
-    private val longBackExitRunnable = Runnable {
-        if (backPressedDown) {
-            backLongPressConsumed = true
-            finishAffinity()
-        }
-    }
+    private var backLongPressTriggered = false
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
-            when (event.action) {
-                KeyEvent.ACTION_DOWN -> {
-                    if (event.repeatCount == 0) {
-                        backPressedDown = true
-                        backLongPressConsumed = false
-                        mainHandler.removeCallbacks(longBackExitRunnable)
-                        mainHandler.postDelayed(longBackExitRunnable, 520L)
-                    } else if (!backLongPressConsumed &&
-                        ((event.flags and KeyEvent.FLAG_LONG_PRESS) != 0 || (event.eventTime - event.downTime) >= 500L)
-                    ) {
-                        backLongPressConsumed = true
-                        mainHandler.removeCallbacks(longBackExitRunnable)
-                        finishAffinity()
-                        return true
-                    }
-                    if (backLongPressConsumed) return true
-                }
-                KeyEvent.ACTION_UP -> {
-                    backPressedDown = false
-                    mainHandler.removeCallbacks(longBackExitRunnable)
-                    if (backLongPressConsumed) {
-                        backLongPressConsumed = false
-                        return true
-                    }
-                }
-            }
+        if (RemoteKeyCaptureBus.interceptIfListening(
+                keyCode = event.keyCode,
+                scanCode = event.scanCode,
+                action = event.action,
+                repeatCount = event.repeatCount,
+                keyLabel = KeyEvent.keyCodeToString(event.keyCode),
+            )
+        ) {
+            return true
         }
 
-        val colorKey = when {
-            event.keyCode == KeyEvent.KEYCODE_PROG_RED ||
-                event.keyCode == KeyEvent.KEYCODE_MENU ||
-                event.keyCode == KeyEvent.KEYCODE_F9 ||
-                event.scanCode == 398 -> RemoteColorKey.RED
-            event.keyCode == KeyEvent.KEYCODE_PROG_GREEN || event.keyCode == KeyEvent.KEYCODE_F10 || event.scanCode == 399 -> RemoteColorKey.GREEN
-            event.keyCode == KeyEvent.KEYCODE_PROG_YELLOW || event.keyCode == KeyEvent.KEYCODE_F11 || event.scanCode == 400 -> RemoteColorKey.YELLOW
-            event.keyCode == KeyEvent.KEYCODE_PROG_BLUE || event.keyCode == KeyEvent.KEYCODE_F12 || event.scanCode == 401 -> RemoteColorKey.BLUE
-            else -> null
-        }
+        val customBindings = (application as? RuSmotrimApp)
+            ?.container
+            ?.settingsRepository
+            ?.getSnapshot()
+            ?.remoteColorBindings
+            ?: com.rusmotrim.app.data.model.CustomRemoteColorBindings()
+
+        val colorKey = RemoteKeyCaptureBus.resolveColorKey(
+            keyCode = event.keyCode,
+            scanCode = event.scanCode,
+            customBindings = customBindings,
+        )
         if (colorKey != null) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 remoteColorKeys.tryEmit(colorKey)
             }
             return true
         }
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    if (event.repeatCount == 0) {
+                        backLongPressTriggered = false
+                    } else if (event.repeatCount >= 4 && !backLongPressTriggered) {
+                        backLongPressTriggered = true
+                        longBackExitRequests.tryEmit(Unit)
+                        return true
+                    }
+                    if (backLongPressTriggered) return true
+                }
+                KeyEvent.ACTION_UP -> {
+                    if (backLongPressTriggered) {
+                        backLongPressTriggered = false
+                        return true
+                    }
+                }
+            }
+        }
         return super.dispatchKeyEvent(event)
-    }
-
-    override fun onDestroy() {
-        mainHandler.removeCallbacksAndMessages(null)
-        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -191,7 +189,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             RuSmotrimTheme {
-                RuSmotrimAdaptiveRoot(remoteColorKeys = remoteColorKeys)
+                RuSmotrimAdaptiveRoot(
+                    longBackExitRequests = longBackExitRequests,
+                    remoteColorKeys = remoteColorKeys,
+                )
             }
         }
     }
@@ -199,6 +200,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun RuSmotrimAdaptiveRoot(
+    longBackExitRequests: SharedFlow<Unit>? = null,
     remoteColorKeys: SharedFlow<RemoteColorKey>? = null,
     vm: SmotrimViewModel = viewModel(),
 ) {
@@ -221,6 +223,8 @@ private fun RuSmotrimAdaptiveRoot(
     val watchHistory by vm.watchHistoryFlow.collectAsState()
     val activeDuneSession by vm.activeDuneSessionFlow.collectAsState()
     val isDiscoveringDune by vm.isDiscoveringDuneFlow.collectAsState()
+    val appUpdateState by vm.appUpdateStateFlow.collectAsState()
+    val actorsDbCount by vm.actorsCountFlow.collectAsState()
 
     val isSystemTv = remember(config) {
         val uiType = config.uiMode and Configuration.UI_MODE_TYPE_MASK
@@ -238,7 +242,14 @@ private fun RuSmotrimAdaptiveRoot(
     var tvSection by rememberSaveable { mutableStateOf(TvLampaSection.HOME) }
     var tvSidebarOpen by rememberSaveable { mutableStateOf(false) }
     var showTargetPicker by remember { mutableStateOf(false) }
+    var showTvExitDialog by remember { mutableStateOf(false) }
     var searchFocusTrigger by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(longBackExitRequests) {
+        longBackExitRequests?.collect {
+            showTvExitDialog = true
+        }
+    }
 
     val favoriteKeys = remember(favorites) { favorites.map { it.key }.toSet() }
     val watchlistIds = remember(watchlist) { watchlist.map { it.workId }.toSet() }
@@ -457,6 +468,10 @@ private fun RuSmotrimAdaptiveRoot(
                             DuneMiniRemoteBar(
                                 session = duneSess,
                                 onSendKey = vm::sendDuneKey,
+                                onSeekToSec = vm::seekDuneToSec,
+                                onChangeVolume = vm::setDuneVolume,
+                                onToggleMute = vm::toggleDuneMute,
+                                onSendToStandby = vm::sendDuneToStandby,
                                 onStop = vm::stopDuneSession,
                             )
                         }
@@ -607,6 +622,8 @@ private fun RuSmotrimAdaptiveRoot(
                                     settings = settings,
                                     downloadFolderLabel = downloadFolderLabel,
                                     isDiscoveringDune = isDiscoveringDune,
+                                    appUpdateState = appUpdateState,
+                                    actorsDbCount = actorsDbCount,
                                     onToggleHideRegional = vm::setHideRegionalContent,
                                     onSelectTvUiMode = vm::setTvUiMode,
                                     onSelectPlayerMode = vm::setPlayerMode,
@@ -619,6 +636,13 @@ private fun RuSmotrimAdaptiveRoot(
                                     onDiscoverDune = vm::discoverDunePlayers,
                                     onAddManualDune = vm::addManualDunePlayer,
                                     onRemoveDune = vm::removeDunePlayer,
+                                    onSelectUpdateSourceMode = vm::setAppUpdateSourceMode,
+                                    onToggleAutoCheckUpdates = vm::setAutoCheckAppUpdates,
+                                    onCheckAppUpdate = { vm.checkAppUpdate(silent = false) },
+                                    onDownloadAndInstallAppUpdate = { vm.downloadAndInstallAppUpdate() },
+                                    onInstallDownloadedAppUpdate = { vm.installDownloadedAppUpdate() },
+                                    onSetRemoteColorBinding = vm::setCustomRemoteColorBinding,
+                                    onResetAllRemoteColorBindings = vm::resetCustomRemoteColorBindings,
                                     onExportBackup = { runCatching { exportBackupLauncher.launch("rusmotrim-backup.json") } },
                                     onImportBackup = { runCatching { importBackupLauncher.launch(arrayOf("application/json", "*/*")) } },
                                 )
@@ -672,17 +696,30 @@ private fun RuSmotrimAdaptiveRoot(
                     else -> {
                         saveableStateHolder.SaveableStateProvider("main_root_screen") {
                             if (useTvInterface) {
-                                // Short Back in content opens left sidebar; short Back when sidebar is already open exits app cleanly (no loop!).
-                                // Holding Back (~0.5s) exits immediately from ANY screen via MainActivity.dispatchKeyEvent.
+                                // Exact RuCinema Lampa UX:
+                                // - Normal short BACK never exits immediately: it closes overlays/dialogs, closes the sidebar (or opens exit dialog from HOME+sidebar), or opens the left sidebar!
+                                // - Long-press BACK (repeatCount >= 4) opens the "Выйти из RuSmotrim? [Выйти] / [Нет]" dialog from anywhere!
                                 BackHandler(
-                                    enabled = !tvSidebarOpen &&
-                                        downloadPicker == null &&
-                                        !showTargetPicker,
+                                    enabled = downloadPicker == null &&
+                                        !showTargetPicker &&
+                                        !showTvExitDialog,
                                 ) {
-                                    tvSidebarOpen = true
-                                }
-                                BackHandler(enabled = tvSidebarOpen) {
-                                    (context as? Activity)?.finish()
+                                    when {
+                                        tvSidebarOpen -> {
+                                            if (tvSection == TvLampaSection.HOME) {
+                                                tvSidebarOpen = false
+                                                showTvExitDialog = true
+                                            } else {
+                                                tvSidebarOpen = false
+                                            }
+                                        }
+                                        tvSection == TvLampaSection.SEARCH -> {
+                                            tvSection = TvLampaSection.HOME
+                                        }
+                                        else -> {
+                                            tvSidebarOpen = true
+                                        }
+                                    }
                                 }
                     Column(modifier = Modifier.fillMaxSize()) {
                         TvLampaTopBar(
@@ -690,6 +727,8 @@ private fun RuSmotrimAdaptiveRoot(
                             activePlaybackTarget = activePlaybackTarget,
                             activeDownloadsCount = activeDownloadsCount,
                             alwaysOpenSidebar = false,
+                            hasAppUpdate = appUpdateState.hasUpdate,
+                            latestUpdateTag = appUpdateState.latestTag,
                             onToggleSidebar = { tvSidebarOpen = !tvSidebarOpen },
                             onOpenSearch = {
                                 tvSection = TvLampaSection.SEARCH
@@ -703,6 +742,7 @@ private fun RuSmotrimAdaptiveRoot(
                                 currentSection = tvSection,
                                 isOpen = tvSidebarOpen,
                                 alwaysOpen = false,
+                                hasAppUpdate = appUpdateState.hasUpdate,
                                 onCloseSidebar = { tvSidebarOpen = false },
                                 onSelectSection = { sec ->
                                     tvSection = sec
@@ -897,6 +937,40 @@ private fun RuSmotrimAdaptiveRoot(
                         onDiscoverDune = vm::discoverDunePlayers,
                         isDiscovering = isDiscoveringDune,
                         onDismiss = { showTargetPicker = false },
+                    )
+                }
+
+                if (showTvExitDialog) {
+                    val exitConfirmFocus = remember { FocusRequester() }
+                    LaunchedEffect(Unit) {
+                        delay(45L)
+                        runCatching { exitConfirmFocus.requestFocus() }
+                    }
+                    AlertDialog(
+                        onDismissRequest = { showTvExitDialog = false },
+                        title = { Text("Выйти из RuSmotrim?", fontWeight = FontWeight.Bold) },
+                        text = { Text("Приложение будет закрыто.") },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    showTvExitDialog = false
+                                    (context as? Activity)?.finish()
+                                },
+                                modifier = Modifier
+                                    .focusRequester(exitConfirmFocus)
+                                    .tvFocusHighlight(shape = RoundedCornerShape(16.dp)),
+                            ) {
+                                Text("Выйти")
+                            }
+                        },
+                        dismissButton = {
+                            OutlinedButton(
+                                onClick = { showTvExitDialog = false },
+                                modifier = Modifier.tvFocusHighlight(shape = RoundedCornerShape(16.dp)),
+                            ) {
+                                Text("Нет")
+                            }
+                        },
                     )
                 }
             }

@@ -4,6 +4,9 @@ import android.app.Application
 import coil3.ImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import com.rusmotrim.app.data.actors.SmotrimActorsFetcher
+import com.rusmotrim.app.data.actors.SmotrimActorsKeyer
+import com.rusmotrim.app.data.actors.SmotrimActorsRepository
 import com.rusmotrim.app.data.api.SmotrimPlatformRepository
 import com.rusmotrim.app.data.diagnostics.AppDebugLog
 import com.rusmotrim.app.data.download.LocalFileHttpStreamServer
@@ -11,13 +14,17 @@ import com.rusmotrim.app.data.download.SmotrimDownloadManager
 import com.rusmotrim.app.data.dune.DuneIpControlClient
 import com.rusmotrim.app.data.library.SmotrimUserDatabase
 import com.rusmotrim.app.data.settings.SmotrimSettingsRepository
+import com.rusmotrim.app.data.update.SmotrimAppUpdater
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 class SmotrimContainer(application: Application) {
     val settingsRepository = SmotrimSettingsRepository(application)
     val userDatabase = SmotrimUserDatabase(application)
     val apiRepository = SmotrimPlatformRepository()
+    val actorsRepository = SmotrimActorsRepository(application)
+    val appUpdater = SmotrimAppUpdater(application)
     val duneClient = DuneIpControlClient()
     val localStreamServer = LocalFileHttpStreamServer()
     val downloadManager = SmotrimDownloadManager(
@@ -42,6 +49,8 @@ class SmotrimContainer(application: Application) {
         ImageLoader.Builder(application)
             .crossfade(false)
             .components {
+                add(SmotrimActorsKeyer())
+                add(SmotrimActorsFetcher.Factory(actorsRepository, File(application.cacheDir, "actor_thumbs")))
                 add(OkHttpNetworkFetcherFactory(callFactory = { imgHttp }))
             }
             .build()

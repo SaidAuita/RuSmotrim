@@ -12,6 +12,8 @@ keystore.properties
 *.keystore
 *.jks
 releases/*.db
+app/src/main/assets/*.db
+desktop/src/main/resources/*.db
 releases/*.apk
 releases/*.json
 releases/packs/

@@ -633,7 +633,11 @@ class SmotrimPlatformRepository(
                         surname
                         patronymic
                         activity
+                        professions { name }
                         getAvatar {
+                          presets { name link width height }
+                        }
+                        images(presets: [Small, Medium]) {
                           presets { name link width height }
                         }
                       }
@@ -698,7 +702,11 @@ class SmotrimPlatformRepository(
                       surname
                       patronymic
                       activity
+                      professions { name }
                       getAvatar {
+                        presets { name link width height }
+                      }
+                      images(presets: [Small, Medium]) {
                         presets { name link width height }
                       }
                     }
@@ -820,7 +828,11 @@ class SmotrimPlatformRepository(
                 patronymic
                 activity
                 bio
+                professions { name }
                 getAvatar {
+                  presets { name link width height }
+                }
+                images(presets: [Small, Medium]) {
                   presets { name link width height }
                 }
                 brandsScripted(first: 24, page: 1) {
@@ -1207,8 +1219,24 @@ class SmotrimPlatformRepository(
 
         internal fun parsePersonCardObj(obj: JsonObject): SmotrimPersonCard? {
             val id = obj.intOrNullSafe("id") ?: return null
-            val parts = listOf(obj.str("surname"), obj.str("name"), obj.str("patronymic")).filter { it.isNotBlank() }
-            val fullName = parts.joinToString(" ").ifBlank { return null }
+            val firstName = obj.str("name").trim()
+            val surname = obj.str("surname").trim()
+            val patronymic = obj.str("patronymic").trim()
+            val fullName = when {
+                firstName.isNotBlank() && surname.isNotBlank() -> "$firstName $surname"
+                else -> listOf(firstName, patronymic, surname).filter { it.isNotBlank() }.joinToString(" ")
+            }.ifBlank { return null }
+
+            val professionsStr = obj["professions"].asArrOrNull()
+                ?.mapNotNull { it.asObjOrNull()?.str("name")?.trim()?.takeIf(String::isNotBlank) }
+                ?.distinct()
+                ?.take(2)
+                ?.joinToString(", ")
+                .orEmpty()
+            val activityLabel = obj.str("activity").trim().ifBlank { professionsStr }
+            val avatar = extractAvatarUrl(obj["getAvatar"])
+                ?: extractBestImageUrl(obj["images"], preferPortrait = true)
+
             val scripted = obj["brandsScripted"].asObjOrNull()?.get("data").asArrOrNull()
                 ?.mapNotNull { it.asObjOrNull()?.let { b -> parseBrandCardObj(b) } }.orEmpty()
             val nonScripted = obj["brandsNonScripted"].asObjOrNull()?.get("data").asArrOrNull()
@@ -1216,9 +1244,9 @@ class SmotrimPlatformRepository(
             return SmotrimPersonCard(
                 personId = id,
                 fullName = fullName,
-                activity = obj.str("activity"),
+                activity = activityLabel,
                 bio = stripHtmlTags(obj.str("bio")),
-                avatarUrl = extractAvatarUrl(obj["getAvatar"]),
+                avatarUrl = avatar,
                 brands = (scripted + nonScripted).distinctBy { it.brandId },
             )
         }

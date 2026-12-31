@@ -45,6 +45,111 @@ enum class PreferredQuality(val maxHeight: Int, val labelRu: String) {
 }
 
 @Serializable
+enum class AppUpdateSourceMode(val labelRu: String) {
+    AUTO("Авто (GitHub + HF)"),
+    GITHUB_ONLY("GitHub"),
+    HUGGING_FACE_ONLY("Hugging Face"),
+}
+
+@Serializable
+enum class RemoteColorKey(
+    val titleRu: String,
+    val defaultActionHintRu: String,
+    val defaultKeysHintRu: String,
+) {
+    RED("Красная (A)", "Боковое меню разделов ТВ", "PROG_RED / F9 / код 398"),
+    GREEN("Зелёная (B)", "Быстрый переход в Эфир и Архив", "PROG_GREEN / F10 / код 399"),
+    YELLOW("Жёлтая (C)", "Быстрый переход в Загрузки на носителе", "PROG_YELLOW / F11 / код 400"),
+    BLUE("Синяя (D)", "Глобальный поиск (или поиск по программе в Эфире)", "PROG_BLUE / F12 / код 401"),
+}
+
+@Serializable
+data class RemoteKeyBinding(
+    val keyCode: Int = 0,
+    val scanCode: Int = 0,
+    val keyLabel: String = "",
+) {
+    val isConfigured: Boolean
+        get() = keyCode > 0 || scanCode > 0
+
+    fun matches(eventKeyCode: Int, eventScanCode: Int): Boolean {
+        if (!isConfigured) return false
+        if (keyCode > 0 && eventKeyCode == keyCode) return true
+        if (scanCode > 0 && eventScanCode == scanCode) return true
+        return false
+    }
+
+    val displaySummaryRu: String
+        get() = if (!isConfigured) {
+            "По умолчанию"
+        } else {
+            buildString {
+                if (keyLabel.isNotBlank()) append(keyLabel)
+                val details = buildList {
+                    if (keyCode > 0) add("key=$keyCode")
+                    if (scanCode > 0) add("scan=$scanCode")
+                }.joinToString(", ")
+                if (details.isNotBlank()) {
+                    if (isNotEmpty()) append(" (").append(details).append(")")
+                    else append(details)
+                }
+            }
+        }
+}
+
+@Serializable
+data class CustomRemoteColorBindings(
+    val red: RemoteKeyBinding = RemoteKeyBinding(),
+    val green: RemoteKeyBinding = RemoteKeyBinding(),
+    val yellow: RemoteKeyBinding = RemoteKeyBinding(),
+    val blue: RemoteKeyBinding = RemoteKeyBinding(),
+) {
+    fun bindingFor(color: RemoteColorKey): RemoteKeyBinding = when (color) {
+        RemoteColorKey.RED -> red
+        RemoteColorKey.GREEN -> green
+        RemoteColorKey.YELLOW -> yellow
+        RemoteColorKey.BLUE -> blue
+    }
+
+    fun withBinding(color: RemoteColorKey, binding: RemoteKeyBinding): CustomRemoteColorBindings = when (color) {
+        RemoteColorKey.RED -> copy(red = binding)
+        RemoteColorKey.GREEN -> copy(green = binding)
+        RemoteColorKey.YELLOW -> copy(yellow = binding)
+        RemoteColorKey.BLUE -> copy(blue = binding)
+    }
+
+    fun matchCustomKey(eventKeyCode: Int, eventScanCode: Int): RemoteColorKey? =
+        RemoteColorKey.entries.firstOrNull { bindingFor(it).matches(eventKeyCode, eventScanCode) }
+
+    val hasAnyCustomBinding: Boolean
+        get() = red.isConfigured || green.isConfigured || yellow.isConfigured || blue.isConfigured
+}
+
+sealed interface AppInstallLaunchResult {
+    data object Launched : AppInstallLaunchResult
+    data object NeedsInstallPermission : AppInstallLaunchResult
+    data class Failed(val message: String) : AppInstallLaunchResult
+}
+
+data class SmotrimAppUpdateState(
+    val isChecking: Boolean = false,
+    val isDownloading: Boolean = false,
+    val downloadProgress: Float = 0f,
+    val downloadSpeedBytesPerSec: Long = 0L,
+    val hasUpdate: Boolean = false,
+    val latestTag: String = "",
+    val latestAssetName: String = "",
+    val latestDownloadUrl: String = "",
+    val fallbackDownloadUrl: String = "",
+    val latestSizeBytes: Long = 0L,
+    val sourceLabel: String = "",
+    val releaseNotes: String = "",
+    val downloadedFilePath: String? = null,
+    val statusMessage: String = "",
+    val errorMessage: String = "",
+)
+
+@Serializable
 enum class SmotrimBrandCategory(
     val typeId: Int?,
     val titleRu: String,

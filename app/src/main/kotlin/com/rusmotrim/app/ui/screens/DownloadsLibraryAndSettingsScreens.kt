@@ -1,6 +1,7 @@
 package com.rusmotrim.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -40,6 +42,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,12 +60,16 @@ import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import com.rusmotrim.app.BuildConfig
 import com.rusmotrim.app.data.download.PlatformStorageBridge
+import com.rusmotrim.app.data.model.AppUpdateSourceMode
 import com.rusmotrim.app.data.model.FavoriteKind
 import com.rusmotrim.app.data.model.FavoriteRecord
 import com.rusmotrim.app.data.model.LocalDownloadRecord
 import com.rusmotrim.app.data.model.LocalDownloadStatus
 import com.rusmotrim.app.data.model.PlayerPreferenceMode
 import com.rusmotrim.app.data.model.PreferredQuality
+import com.rusmotrim.app.data.model.RemoteColorKey
+import com.rusmotrim.app.data.model.RemoteKeyBinding
+import com.rusmotrim.app.data.model.SmotrimAppUpdateState
 import com.rusmotrim.app.data.model.SmotrimBrandCard
 import com.rusmotrim.app.data.model.SmotrimPersonCard
 import com.rusmotrim.app.data.model.TvUiMode
@@ -68,6 +77,7 @@ import com.rusmotrim.app.data.model.WatchProgressRecord
 import com.rusmotrim.app.data.model.WatchlistRecord
 import com.rusmotrim.app.data.settings.SmotrimSettings
 import com.rusmotrim.app.ui.components.SmotrimAsyncImage
+import com.rusmotrim.app.ui.components.SmotrimPersonPortraitImage
 import com.rusmotrim.app.ui.theme.LocalIsDesktopApp
 import com.rusmotrim.app.ui.theme.SmotrimArchiveGreen
 import com.rusmotrim.app.ui.theme.SmotrimCardBorder
@@ -78,6 +88,7 @@ import com.rusmotrim.app.ui.theme.formatBytesRu
 import com.rusmotrim.app.ui.theme.tvFocusHighlight
 import com.rusmotrim.app.ui.theme.tvNoSelfFocus
 import com.rusmotrim.app.ui.theme.tvRowContainerHighlight
+import com.rusmotrim.app.ui.tv.RemoteKeyCaptureBus
 
 enum class ShelfSubTab(val titleRu: String) {
     FAVORITES("Избранное"),
@@ -245,13 +256,23 @@ fun MyShelfFavoritesScreen(
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            SmotrimAsyncImage(
-                                                url = fav.imageUrl,
-                                                imageLoader = imageLoader,
-                                                contentDescription = fav.title,
-                                                fallbackTitle = fav.title,
-                                                modifier = Modifier.width(110.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
-                                            )
+                                            if (fav.kind == FavoriteKind.PERSON) {
+                                                SmotrimPersonPortraitImage(
+                                                    fullName = fav.title,
+                                                    remoteAvatarUrl = fav.imageUrl,
+                                                    imageLoader = imageLoader,
+                                                    iconSizeDp = 28,
+                                                    modifier = Modifier.size(62.dp).clip(CircleShape),
+                                                )
+                                            } else {
+                                                SmotrimAsyncImage(
+                                                    url = fav.imageUrl,
+                                                    imageLoader = imageLoader,
+                                                    contentDescription = fav.title,
+                                                    fallbackTitle = fav.title,
+                                                    modifier = Modifier.width(110.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
+                                                )
+                                            }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 val kindBadge = when (fav.kind) {
                                                     FavoriteKind.BRAND -> if (fav.isAudio) "Аудиопроект" else "Проект"
@@ -473,6 +494,8 @@ fun SmotrimSettingsScreen(
     settings: SmotrimSettings,
     downloadFolderLabel: String,
     isDiscoveringDune: Boolean,
+    appUpdateState: SmotrimAppUpdateState = SmotrimAppUpdateState(),
+    actorsDbCount: Int = 0,
     onToggleHideRegional: (Boolean) -> Unit,
     onSelectTvUiMode: (TvUiMode) -> Unit,
     onSelectPlayerMode: (PlayerPreferenceMode) -> Unit,
@@ -485,11 +508,28 @@ fun SmotrimSettingsScreen(
     onDiscoverDune: () -> Unit,
     onAddManualDune: (name: String, host: String) -> Unit,
     onRemoveDune: (String) -> Unit,
+    onSelectUpdateSourceMode: (AppUpdateSourceMode) -> Unit = {},
+    onToggleAutoCheckUpdates: (Boolean) -> Unit = {},
+    onCheckAppUpdate: () -> Unit = {},
+    onDownloadAndInstallAppUpdate: () -> Unit = {},
+    onInstallDownloadedAppUpdate: () -> Unit = {},
+    onSetRemoteColorBinding: (RemoteColorKey, RemoteKeyBinding) -> Unit = { _, _ -> },
+    onResetAllRemoteColorBindings: () -> Unit = {},
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
 ) {
     var showAddDuneDialog by remember { mutableStateOf(false) }
     var showManualPathDialog by remember { mutableStateOf(false) }
+    val listeningSlot by RemoteKeyCaptureBus.listeningSlot.collectAsState()
+
+    LaunchedEffect(Unit) {
+        RemoteKeyCaptureBus.capturedBindings.collect { (slot, binding) ->
+            onSetRemoteColorBinding(slot, binding)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { RemoteKeyCaptureBus.cancelListening() }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
@@ -497,12 +537,211 @@ fun SmotrimSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item(key = "app_header") {
-            Text(
-                text = "RuSmotrim v${BuildConfig.VERSION_NAME} • Платформа «Смотрим» (ВГТРК)",
-                fontWeight = FontWeight.Bold,
-                fontSize = 17.sp,
-                color = SmotrimCyan,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "RuSmotrim v${BuildConfig.VERSION_NAME} • Платформа «Смотрим» (ВГТРК)",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = SmotrimCyan,
+                )
+                if (actorsDbCount > 0) {
+                    Text(
+                        text = "Офлайн-база портретов персон (actors.db): $actorsDbCount актёров, режиссёров и ведущих",
+                        fontSize = 12.sp,
+                        color = Color(0xFF9EB1CE),
+                    )
+                }
+            }
+        }
+
+        // 0. Dual-Source App Updates (GitHub + Hugging Face)
+        item(key = "app_updates_card") {
+            SettingsCard(title = "Обновление приложения (GitHub / Hugging Face)") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                        .clickable { onToggleAutoCheckUpdates(!settings.autoCheckAppUpdates) }
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Автоматически проверять обновления при запуске", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(
+                            text = "Проверка новых сборок параллельно с 2 зеркал: GitHub Releases и Hugging Face.",
+                            color = Color(0xFF9EB1CE),
+                            fontSize = 12.sp,
+                        )
+                    }
+                    Switch(
+                        checked = settings.autoCheckAppUpdates,
+                        onCheckedChange = onToggleAutoCheckUpdates,
+                    )
+                }
+
+                Text("Источник обновлений:", fontSize = 12.5.sp, color = Color(0xFFB3C0D6))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppUpdateSourceMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = settings.updateSourceMode == mode,
+                            onClick = { onSelectUpdateSourceMode(mode) },
+                            label = { Text(mode.labelRu, fontSize = 12.sp) },
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                        )
+                    }
+                }
+
+                if (appUpdateState.statusMessage.isNotBlank()) {
+                    Text(
+                        text = appUpdateState.statusMessage,
+                        color = if (appUpdateState.hasUpdate) SmotrimArchiveGreen else Color(0xFFB3C0D6),
+                        fontWeight = if (appUpdateState.hasUpdate) FontWeight.Bold else FontWeight.Normal,
+                        fontSize = 13.sp,
+                    )
+                }
+                if (appUpdateState.errorMessage.isNotBlank()) {
+                    Text(appUpdateState.errorMessage, color = Color(0xFFFF8A80), fontSize = 12.5.sp)
+                }
+                if (appUpdateState.hasUpdate && appUpdateState.releaseNotes.isNotBlank()) {
+                    Text(
+                        text = appUpdateState.releaseNotes,
+                        color = Color(0xFFD5E1F2),
+                        fontSize = 12.sp,
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (appUpdateState.isDownloading) {
+                    val pct = (appUpdateState.downloadProgress * 100f).toInt()
+                    val speedStr = if (appUpdateState.downloadSpeedBytesPerSec > 0L) {
+                        " • ${formatBytesRu(appUpdateState.downloadSpeedBytesPerSec)}/с"
+                    } else {
+                        ""
+                    }
+                    Text("Скачивание ${appUpdateState.latestAssetName}: $pct%$speedStr", color = SmotrimCyan, fontSize = 12.5.sp)
+                    LinearProgressIndicator(
+                        progress = { appUpdateState.downloadProgress },
+                        color = SmotrimCyan,
+                        trackColor = Color(0xFF23324A),
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onCheckAppUpdate,
+                        enabled = !appUpdateState.isChecking && !appUpdateState.isDownloading,
+                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                    ) {
+                        Text(if (appUpdateState.isChecking) "Проверка зеркал…" else "Проверить обновления")
+                    }
+                    if (appUpdateState.hasUpdate) {
+                        val sizeBadge = if (appUpdateState.latestSizeBytes > 0L) {
+                            " (${formatBytesRu(appUpdateState.latestSizeBytes)})"
+                        } else {
+                            ""
+                        }
+                        Button(
+                            onClick = onDownloadAndInstallAppUpdate,
+                            enabled = !appUpdateState.isDownloading,
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                        ) {
+                            Text("⬇ Скачать и установить ${appUpdateState.latestTag}$sizeBadge")
+                        }
+                    }
+                    if (!appUpdateState.downloadedFilePath.isNullOrBlank() && !appUpdateState.isDownloading) {
+                        OutlinedButton(
+                            onClick = onInstallDownloadedAppUpdate,
+                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                        ) {
+                            Text("Установить скачанный пакет")
+                        }
+                    }
+                }
+            }
+        }
+
+        // 0b. Custom Remote Colored Buttons Remapping (Dune HD / Android TV)
+        item(key = "remote_color_keys_card") {
+            SettingsCard(title = "Цветные кнопки пульта ТВ / Dune HD (переназначение с пульта)") {
+                Text(
+                    text = "Если коды кнопок вашего пульта не совпадают со стандартными (A/B/C/D), нажмите «Назначить» напротив нужного цвета и нажмите любую удобную кнопку на пульте.",
+                    color = Color(0xFF9EB1CE),
+                    fontSize = 12.sp,
+                )
+                RemoteColorKey.entries.forEach { colorSlot ->
+                    val binding = settings.remoteColorBindings.bindingFor(colorSlot)
+                    val dotColor = when (colorSlot) {
+                        RemoteColorKey.RED -> Color(0xFFE53935)
+                        RemoteColorKey.GREEN -> Color(0xFF43A047)
+                        RemoteColorKey.YELLOW -> Color(0xFFFDD835)
+                        RemoteColorKey.BLUE -> Color(0xFF1E88E5)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF101726),
+                        border = BorderStroke(1.dp, SmotrimCardBorder),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${colorSlot.titleRu} — ${colorSlot.defaultActionHintRu}",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.5.sp,
+                                )
+                                Text(
+                                    text = if (binding.isConfigured) {
+                                        "Назначена кнопка: ${binding.displaySummaryRu}"
+                                    } else {
+                                        "По умолчанию: ${colorSlot.defaultKeysHintRu}"
+                                    },
+                                    color = if (binding.isConfigured) SmotrimGold else Color(0xFF8EA0BC),
+                                    fontSize = 11.5.sp,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { RemoteKeyCaptureBus.startListening(colorSlot) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                            ) {
+                                Text("Назначить", fontSize = 12.sp)
+                            }
+                            if (binding.isConfigured) {
+                                TextButton(
+                                    onClick = { onSetRemoteColorBinding(colorSlot, RemoteKeyBinding()) },
+                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                ) {
+                                    Text("Сброс", fontSize = 11.5.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (settings.remoteColorBindings.hasAnyCustomBinding) {
+                    OutlinedButton(
+                        onClick = onResetAllRemoteColorBindings,
+                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                    ) {
+                        Text("Сбросить все цветные кнопки по умолчанию")
+                    }
+                }
+            }
         }
 
         // 1. Regional Content Filter (Requested explicitly by User!)
@@ -742,6 +981,31 @@ fun SmotrimSettingsScreen(
             },
             dismissButton = {
                 OutlinedButton(onClick = { showManualPathDialog = false }) { Text("Отмена") }
+            },
+        )
+    }
+
+    listeningSlot?.let { slot ->
+        AlertDialog(
+            onDismissRequest = { RemoteKeyCaptureBus.cancelListening() },
+            title = { Text("Назначение кнопки: ${slot.titleRu}", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "Нажмите на пульте кнопку, которую хотите закрепить за цветом «${slot.titleRu}».\n\n" +
+                        "Действие: ${slot.defaultActionHintRu}.\n" +
+                        "(Кнопка «Назад» — отмена; стрелки и OK остаются для навигации.)",
+                    fontSize = 13.5.sp,
+                    color = Color(0xFFD5E1F2),
+                )
+            },
+            confirmButton = {},
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { RemoteKeyCaptureBus.cancelListening() },
+                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(16.dp)),
+                ) {
+                    Text("Отмена")
+                }
             },
         )
     }

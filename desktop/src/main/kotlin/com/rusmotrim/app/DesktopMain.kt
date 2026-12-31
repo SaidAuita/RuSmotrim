@@ -247,6 +247,8 @@ private fun DesktopSmotrimRoot(
     val watchHistory by vm.watchHistoryFlow.collectAsState()
     val activeDuneSession by vm.activeDuneSessionFlow.collectAsState()
     val isDiscoveringDune by vm.isDiscoveringDuneFlow.collectAsState()
+    val appUpdateState by vm.appUpdateStateFlow.collectAsState()
+    val actorsDbCount by vm.actorsCountFlow.collectAsState()
 
     val useTvInterface = settings.tvUiMode == TvUiMode.TV
     var showTargetPicker by remember { mutableStateOf(false) }
@@ -358,6 +360,10 @@ private fun DesktopSmotrimRoot(
                             DuneMiniRemoteBar(
                                 session = duneSess,
                                 onSendKey = vm::sendDuneKey,
+                                onSeekToSec = vm::seekDuneToSec,
+                                onChangeVolume = vm::setDuneVolume,
+                                onToggleMute = vm::toggleDuneMute,
+                                onSendToStandby = vm::sendDuneToStandby,
                                 onStop = vm::stopDuneSession,
                             )
                         }
@@ -508,6 +514,8 @@ private fun DesktopSmotrimRoot(
                                     settings = settings,
                                     downloadFolderLabel = downloadFolderLabel,
                                     isDiscoveringDune = isDiscoveringDune,
+                                    appUpdateState = appUpdateState,
+                                    actorsDbCount = actorsDbCount,
                                     onToggleHideRegional = vm::setHideRegionalContent,
                                     onSelectTvUiMode = vm::setTvUiMode,
                                     onSelectPlayerMode = vm::setPlayerMode,
@@ -520,6 +528,13 @@ private fun DesktopSmotrimRoot(
                                     onDiscoverDune = vm::discoverDunePlayers,
                                     onAddManualDune = vm::addManualDunePlayer,
                                     onRemoveDune = vm::removeDunePlayer,
+                                    onSelectUpdateSourceMode = vm::setAppUpdateSourceMode,
+                                    onToggleAutoCheckUpdates = vm::setAutoCheckAppUpdates,
+                                    onCheckAppUpdate = { vm.checkAppUpdate(silent = false) },
+                                    onDownloadAndInstallAppUpdate = { vm.downloadAndInstallAppUpdate { kotlin.system.exitProcess(0) } },
+                                    onInstallDownloadedAppUpdate = { vm.installDownloadedAppUpdate { kotlin.system.exitProcess(0) } },
+                                    onSetRemoteColorBinding = vm::setCustomRemoteColorBinding,
+                                    onResetAllRemoteColorBindings = vm::resetCustomRemoteColorBindings,
                                     onExportBackup = {
                                         val file = Windows11WindowIntegration.pickSaveFile(
                                             parent = composeWindow,
@@ -605,6 +620,8 @@ private fun DesktopSmotrimRoot(
                                         activePlaybackTarget = activePlaybackTarget,
                                         activeDownloadsCount = activeDownloadsCount,
                                         alwaysOpenSidebar = true,
+                                        hasAppUpdate = appUpdateState.hasUpdate,
+                                        latestUpdateTag = appUpdateState.latestTag,
                                         onToggleSidebar = {},
                                         onOpenSearch = {
                                             onSelectTvSection(TvLampaSection.SEARCH)
@@ -619,6 +636,7 @@ private fun DesktopSmotrimRoot(
                                             currentSection = tvSection,
                                             isOpen = true,
                                             alwaysOpen = true,
+                                            hasAppUpdate = appUpdateState.hasUpdate,
                                             onSelectSection = { sec ->
                                                 onSelectTvSection(sec)
                                                 if (sec == TvLampaSection.RADIO) {
