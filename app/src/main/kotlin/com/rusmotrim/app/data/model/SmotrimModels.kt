@@ -57,10 +57,10 @@ enum class RemoteColorKey(
     val defaultActionHintRu: String,
     val defaultKeysHintRu: String,
 ) {
-    RED("Красная (A)", "Боковое меню разделов ТВ", "PROG_RED / F9 / код 398"),
-    GREEN("Зелёная (B)", "Быстрый переход в Эфир и Архив", "PROG_GREEN / F10 / код 399"),
-    YELLOW("Жёлтая (C)", "Быстрый переход в Загрузки на носителе", "PROG_YELLOW / F11 / код 400"),
-    BLUE("Синяя (D)", "Глобальный поиск (или поиск по программе в Эфире)", "PROG_BLUE / F12 / код 401"),
+    RED("Красная (A)", "В Кинозале: смена вида (Постеры/Список) • Вне: боковое меню ТВ", "PROG_RED / F9 / код 398"),
+    GREEN("Зелёная (B)", "В Кинозале: панель фильтров • Вне: переход в Кинозал", "PROG_GREEN / F10 / код 399"),
+    YELLOW("Жёлтая (C)", "В Кинозале: сортировка • Вне: переход в Загрузки на носителе", "PROG_YELLOW / F11 / код 400"),
+    BLUE("Синяя (D)", "Быстрый поиск (в Кинозале — по кино и актёрам, иначе глобальный)", "PROG_BLUE / F12 / код 401"),
 }
 
 @Serializable
@@ -314,6 +314,11 @@ data class SmotrimBrandCard(
     val ageRestriction: String = "",
     val episodesCount: Int = 0,
     val seasonsCount: Int = 0,
+    val freeEpisodesCount: Int = 0,
+    val isFreeContent: Boolean = true,
+    val genres: List<String> = emptyList(),
+    val countries: List<String> = emptyList(),
+    val studios: List<String> = emptyList(),
     val imageUrl: String? = null,
     val posterUrl: String? = null,
     val isRegional: Boolean = false,
@@ -329,6 +334,26 @@ data class SmotrimBrandCard(
             floorHint.contains("Аудио", ignoreCase = true) ||
             floorHint.contains("Подкаст", ignoreCase = true)
 
+    val isSpectacle: Boolean
+        get() = typeId == 7 ||
+            typeCode.equals("spectacle", ignoreCase = true) ||
+            typeName.contains("Спектакл", ignoreCase = true) ||
+            genres.any {
+                it.equals("Балет", ignoreCase = true) ||
+                    it.equals("Опера", ignoreCase = true) ||
+                    it.contains("спектакл", ignoreCase = true)
+            }
+
+    val isDocumentary: Boolean
+        get() = genres.any { it.contains("Документ", ignoreCase = true) } ||
+            typeName.contains("Документ", ignoreCase = true) ||
+            floorHint.contains("Документ", ignoreCase = true)
+
+    val isCartoon: Boolean
+        get() = typeId == 2 ||
+            typeCode.equals("multfilm", ignoreCase = true) ||
+            typeName.contains("Мульт", ignoreCase = true)
+
     val isMovieOrSeries: Boolean
         get() = typeId in setOf(1, 2, 3, 7) ||
             typeCode in setOf("film", "serial", "multfilm", "spectacle") ||
@@ -342,8 +367,165 @@ data class SmotrimBrandCard(
             else -> ""
         }
 
+    val compactCountriesLabel: String
+        get() = countries
+            .map(::normalizeCountryNameRu)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(2)
+            .joinToString(", ")
+
+    val primaryStudioLabel: String
+        get() = studios.firstOrNull { it.isNotBlank() }.orEmpty()
+
     val effectiveIsRegional: Boolean
         get() = isRegional || channels.any { it.isRegional }
+}
+
+fun normalizeCountryNameRu(raw: String): String {
+    val t = raw.trim()
+    return when {
+        t.equals("Союз Советских Социалистических республик", ignoreCase = true) ||
+            t.equals("Союз Советских Социалистических Республик", ignoreCase = true) -> "СССР"
+        t.equals("Российская Федерация", ignoreCase = true) -> "Россия"
+        t.equals("Соединенные Штаты Америки", ignoreCase = true) ||
+            t.equals("Соединённые Штаты Америки", ignoreCase = true) -> "США"
+        else -> t
+    }
+}
+
+@Serializable
+enum class CinemaFormatTab(
+    val titleRu: String,
+    val subtitleRu: String,
+    val baseCatalogUrl: String?,
+) {
+    COLLECTIONS("Подборки", "Золотой фонд кино, премьеры, экранизации и театр", null),
+    MOVIES("Фильмы", "Художественное полнометражное кино", "/movie"),
+    SERIES("Сериалы", "Многосерийные фильмы, детективы и телероманы", "/serials"),
+    SPECTACLES("Спектакли", "Театр, опера, балет и телеспектакли", null),
+    DOCUMENTARIES("Документальное", "Документальные фильмы, история, наука и биографии", "/movie/documentaries"),
+    CARTOONS("Мультфильмы", "Советская и российская анимация", "/animation"),
+}
+
+@Serializable
+enum class CinemaEraPreset(
+    val labelRu: String,
+    val minYear: Int?,
+    val maxYear: Int?,
+    val preferUssrSlug: Boolean = false,
+) {
+    ALL("Все годы", null, null),
+    SOVIET_ALL("Советское (до 1991)", 1910, 1991, preferUssrSlug = true),
+    SOVIET_30_50("1930–50-е", 1920, 1959, preferUssrSlug = true),
+    SOVIET_60S("1960-е", 1960, 1969, preferUssrSlug = true),
+    SOVIET_70S("1970-е", 1970, 1979, preferUssrSlug = true),
+    SOVIET_80S("1980-е", 1980, 1991, preferUssrSlug = true),
+    ERA_1992_2009("1992–2009", 1992, 2009),
+    ERA_2010S("2010-е", 2010, 2019),
+    ERA_2020_NOW("2020–2026", 2020, 2030),
+    ;
+
+    fun matchesYear(yearFrom: Int, yearTo: Int = 0): Boolean {
+        if (minYear == null && maxYear == null) return true
+        val y = if (yearFrom > 0) yearFrom else yearTo
+        if (y <= 0) return false
+        if (minYear != null && y < minYear) return false
+        if (maxYear != null && y > maxYear) return false
+        return true
+    }
+}
+
+@Serializable
+enum class CinemaRatingFilter(
+    val labelRu: String,
+    val minKp: Double,
+) {
+    ANY("Любой КП", 0.0),
+    KP_7_PLUS("КП 7.0+", 7.0),
+    KP_7_5_PLUS("КП 7.5+", 7.5),
+    KP_8_PLUS("КП 8.0+", 8.0),
+}
+
+@Serializable
+enum class CinemaEpisodesFormatFilter(val labelRu: String) {
+    ALL("Любой хронометраж"),
+    SINGLE("Односерийные (1 сер.)"),
+    MINI_SERIES("Мини-сериалы (2–4 сер.)"),
+    MULTI_SERIES("Многосерийные (5+ сер.)"),
+    ;
+
+    fun matches(episodesCount: Int): Boolean = when (this) {
+        ALL -> true
+        SINGLE -> episodesCount <= 1
+        MINI_SERIES -> episodesCount in 2..4
+        MULTI_SERIES -> episodesCount >= 5
+    }
+}
+
+@Serializable
+enum class CinemaSortMode(
+    val labelRu: String,
+    val shortRu: String,
+) {
+    POPULAR("По популярности на «Смотрим»", "Популярные"),
+    RATING_KP_DESC("По рейтингу Кинопоиска (КП ↓)", "Рейтинг КП ↓"),
+    YEAR_DESC("По году выпуска (сначала новые)", "Сначала новые"),
+    YEAR_ASC("По году выпуска (сначала классика)", "Сначала классика"),
+    TITLE_ASC("По алфавиту (А–Я)", "А–Я"),
+}
+
+@Serializable
+enum class CinemaViewMode(val labelRu: String) {
+    POSTER_GRID("Постеры"),
+    DETAILED_LIST("Список"),
+}
+
+@Serializable
+data class CinemaFacetOption(
+    val name: String,
+    val url: String,
+    val isSelected: Boolean = false,
+)
+
+@Serializable
+data class CinemaFacetGroup(
+    val key: String,
+    val placeholder: String,
+    val options: List<CinemaFacetOption> = emptyList(),
+) {
+    val selectedOption: CinemaFacetOption?
+        get() = options.firstOrNull { it.isSelected }
+}
+
+@Serializable
+data class CinemaCatalogPage(
+    val title: String = "",
+    val currentUrl: String = "",
+    val nextPageUrl: String? = null,
+    val currentPage: Int = 1,
+    val totalCount: Int = 0,
+    val hasMorePages: Boolean = false,
+    val facets: List<CinemaFacetGroup> = emptyList(),
+    val brands: List<SmotrimBrandCard> = emptyList(),
+)
+
+@Serializable
+data class CinemaCuratedShelf(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val targetTab: CinemaFormatTab = CinemaFormatTab.MOVIES,
+    val targetFilterUrl: String? = null,
+    val targetEra: CinemaEraPreset = CinemaEraPreset.ALL,
+    val brands: List<SmotrimBrandCard> = emptyList(),
+)
+
+enum class PersonFilmographyTab(val titleRu: String) {
+    ALL("Все"),
+    MOVIES_AND_SERIES("Фильмы и сериалы"),
+    SPECTACLES("Спектакли"),
+    DOCS_AND_PROGRAMS("Документальное и передачи"),
 }
 
 @Serializable

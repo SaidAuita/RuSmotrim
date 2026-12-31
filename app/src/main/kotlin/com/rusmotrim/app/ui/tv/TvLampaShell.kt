@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -77,7 +78,8 @@ enum class TvLampaSection(
     SEARCH("Поиск Смотрим", Icons.Outlined.Search),
     LIVE_TV("Эфир и Архив", Icons.Outlined.LiveTv),
     RADIO("Радио ВГТРК", Icons.Outlined.Radio),
-    CATALOG("Каталог", Icons.Outlined.VideoLibrary),
+    CINEMA("Кинозал", Icons.Outlined.Movie),
+    CATALOG("Телепроекты", Icons.Outlined.VideoLibrary),
     HISTORY("История", Icons.Outlined.History),
     FAVORITES("Избранное", Icons.Outlined.StarOutline),
     WATCHLIST("Позже", Icons.Outlined.BookmarkBorder),

@@ -277,8 +277,12 @@ fun SmotrimBrandCardView(
                 Spacer(Modifier.height(3.dp))
                 val metaParts = buildList {
                     if (brand.yearLabel.isNotBlank()) add(brand.yearLabel)
-                    brand.channels.firstOrNull()?.title?.takeIf { it.isNotBlank() }?.let(::add)
-                    if (brand.ageRestriction.isNotBlank()) add(brand.ageRestriction)
+                    if (brand.compactCountriesLabel.isNotBlank()) add(brand.compactCountriesLabel)
+                    brand.genres.firstOrNull()?.takeIf { it.isNotBlank() }?.let(::add)
+                    if (size < 3) {
+                        brand.channels.firstOrNull()?.title?.takeIf { it.isNotBlank() }?.let(::add)
+                    }
+                    if (brand.ageRestriction.isNotBlank() && size < 3) add(brand.ageRestriction)
                 }
                 Text(
                     text = metaParts.joinToString(" • ").ifBlank { "Смотрим" },

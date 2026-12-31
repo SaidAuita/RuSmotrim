@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import com.rusmotrim.app.data.model.LocalDownloadRecord
+import com.rusmotrim.app.data.model.PersonFilmographyTab
 import com.rusmotrim.app.data.model.SmotrimBrandCard
 import com.rusmotrim.app.data.model.SmotrimEpisodeCard
 import com.rusmotrim.app.data.model.SmotrimPersonCard
@@ -538,9 +539,74 @@ fun PersonDetailOverlayScreen(
 
                 if (person.brands.isNotEmpty()) {
                     item(key = "person_brands") {
+                        var selectedFilmographyTab by remember(person.personId) { mutableStateOf(PersonFilmographyTab.ALL) }
+                        val moviesAndSeries = remember(person.brands) {
+                            person.brands.filter { (it.isMovieOrSeries || it.isCartoon) && !it.isSpectacle && !it.isDocumentary }
+                        }
+                        val spectacles = remember(person.brands) {
+                            person.brands.filter { it.isSpectacle }
+                        }
+                        val docsAndPrograms = remember(person.brands) {
+                            person.brands.filter { it.isDocumentary || (!it.isMovieOrSeries && !it.isSpectacle && !it.isCartoon) }
+                        }
+                        val activeList = when (selectedFilmographyTab) {
+                            PersonFilmographyTab.ALL -> person.brands
+                            PersonFilmographyTab.MOVIES_AND_SERIES -> moviesAndSeries
+                            PersonFilmographyTab.SPECTACLES -> spectacles
+                            PersonFilmographyTab.DOCS_AND_PROGRAMS -> docsAndPrograms
+                        }
+
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Фильмы, сериалы и передачи (${person.brands.size})", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            val rows = person.brands.chunked(3)
+                            Text(
+                                text = "Фильмография и передачи на «Смотрим» (${person.brands.size})",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                            )
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                item(key = "pft_all") {
+                                    FilterChip(
+                                        selected = selectedFilmographyTab == PersonFilmographyTab.ALL,
+                                        onClick = { selectedFilmographyTab = PersonFilmographyTab.ALL },
+                                        label = { Text("Все (${person.brands.size})") },
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                    )
+                                }
+                                if (moviesAndSeries.isNotEmpty()) {
+                                    item(key = "pft_movies") {
+                                        FilterChip(
+                                            selected = selectedFilmographyTab == PersonFilmographyTab.MOVIES_AND_SERIES,
+                                            onClick = { selectedFilmographyTab = PersonFilmographyTab.MOVIES_AND_SERIES },
+                                            label = { Text("Фильмы и сериалы (${moviesAndSeries.size})") },
+                                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                        )
+                                    }
+                                }
+                                if (spectacles.isNotEmpty()) {
+                                    item(key = "pft_spectacles") {
+                                        FilterChip(
+                                            selected = selectedFilmographyTab == PersonFilmographyTab.SPECTACLES,
+                                            onClick = { selectedFilmographyTab = PersonFilmographyTab.SPECTACLES },
+                                            label = { Text("Спектакли (${spectacles.size})") },
+                                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                        )
+                                    }
+                                }
+                                if (docsAndPrograms.isNotEmpty()) {
+                                    item(key = "pft_programs") {
+                                        FilterChip(
+                                            selected = selectedFilmographyTab == PersonFilmographyTab.DOCS_AND_PROGRAMS,
+                                            onClick = { selectedFilmographyTab = PersonFilmographyTab.DOCS_AND_PROGRAMS },
+                                            label = { Text("Документальное и передачи (${docsAndPrograms.size})") },
+                                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                        )
+                                    }
+                                }
+                            }
+
+                            val rows = activeList.chunked(3)
                             rows.forEach { rowBrands ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),

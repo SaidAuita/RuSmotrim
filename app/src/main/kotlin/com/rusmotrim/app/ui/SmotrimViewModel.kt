@@ -10,6 +10,15 @@ import com.rusmotrim.app.data.dune.DunePlayerProfile
 import com.rusmotrim.app.data.dune.DuneStatus
 import com.rusmotrim.app.data.model.AppInstallLaunchResult
 import com.rusmotrim.app.data.model.AppUpdateSourceMode
+import com.rusmotrim.app.data.model.CinemaCuratedShelf
+import com.rusmotrim.app.data.model.CinemaEpisodesFormatFilter
+import com.rusmotrim.app.data.model.CinemaEraPreset
+import com.rusmotrim.app.data.model.CinemaFacetGroup
+import com.rusmotrim.app.data.model.CinemaFacetOption
+import com.rusmotrim.app.data.model.CinemaFormatTab
+import com.rusmotrim.app.data.model.CinemaRatingFilter
+import com.rusmotrim.app.data.model.CinemaSortMode
+import com.rusmotrim.app.data.model.CinemaViewMode
 import com.rusmotrim.app.data.model.CustomRemoteColorBindings
 import com.rusmotrim.app.data.model.FavoriteKind
 import com.rusmotrim.app.data.model.FavoriteRecord
@@ -94,6 +103,111 @@ data class CatalogUiState(
     val totalCount: Int = 0,
     val errorMessage: String = "",
 )
+
+data class CinemaUiState(
+    val selectedTab: CinemaFormatTab = CinemaFormatTab.COLLECTIONS,
+    val viewMode: CinemaViewMode = CinemaViewMode.POSTER_GRID,
+    val sortMode: CinemaSortMode = CinemaSortMode.POPULAR,
+    val eraPreset: CinemaEraPreset = CinemaEraPreset.ALL,
+    val ratingFilter: CinemaRatingFilter = CinemaRatingFilter.ANY,
+    val episodesFormatFilter: CinemaEpisodesFormatFilter = CinemaEpisodesFormatFilter.ALL,
+    val studioQueryFilter: String = "",
+    val freeOnly: Boolean = true,
+    val inlineQuery: String = "",
+    val isFiltersExpanded: Boolean = false,
+    val activeFilterUrl: String = "/movie",
+    val nextPageUrl: String? = null,
+    val hasMorePages: Boolean = false,
+    val totalServerCount: Int = 0,
+    val facets: List<CinemaFacetGroup> = emptyList(),
+    val spectacleGenreFilter: String = "",
+    val spectacleCountryFilter: String = "",
+    val curatedShelves: List<CinemaCuratedShelf> = emptyList(),
+    val rawBrands: List<SmotrimBrandCard> = emptyList(),
+    val isLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val errorMessage: String = "",
+) {
+    val activeFiltersCount: Int
+        get() {
+            var count = 0
+            if (eraPreset != CinemaEraPreset.ALL) count++
+            if (ratingFilter != CinemaRatingFilter.ANY) count++
+            if (episodesFormatFilter != CinemaEpisodesFormatFilter.ALL) count++
+            if (studioQueryFilter.isNotBlank()) count++
+            if (!freeOnly) count++
+            if (inlineQuery.isNotBlank()) count++
+            if (selectedTab == CinemaFormatTab.SPECTACLES) {
+                if (spectacleGenreFilter.isNotBlank()) count++
+                if (spectacleCountryFilter.isNotBlank()) count++
+            } else {
+                count += facets.count { grp ->
+                    grp.key != "subscription" &&
+                        grp.selectedOption != null &&
+                        grp.options.indexOfFirst { it.isSelected } > 0
+                }
+            }
+            return count
+        }
+
+    fun displayedBrands(): List<SmotrimBrandCard> {
+        val q = inlineQuery.trim().lowercase()
+        val studioQ = studioQueryFilter.trim().lowercase()
+        val filtered = rawBrands.filter { b ->
+            if (freeOnly && !b.isFreeContent) return@filter false
+            if (!eraPreset.matchesYear(b.yearFrom, b.yearTo)) return@filter false
+            if (ratingFilter.minKp > 0.0) {
+                val kp = b.ratingKp ?: b.ratingImdb ?: 0.0
+                if (kp < ratingFilter.minKp) return@filter false
+            }
+            if (!episodesFormatFilter.matches(b.episodesCount)) return@filter false
+            if (studioQ.isNotEmpty()) {
+                val matchesStudio = b.studios.any { it.lowercase().contains(studioQ) } ||
+                    b.description.lowercase().contains(studioQ)
+                if (!matchesStudio) return@filter false
+            }
+            if (selectedTab == CinemaFormatTab.SPECTACLES) {
+                if (spectacleGenreFilter.isNotBlank() && b.genres.none { it.equals(spectacleGenreFilter, ignoreCase = true) }) {
+                    return@filter false
+                }
+                if (spectacleCountryFilter.isNotBlank() &&
+                    !b.compactCountriesLabel.contains(spectacleCountryFilter, ignoreCase = true)
+                ) {
+                    return@filter false
+                }
+            }
+            if (q.isNotEmpty()) {
+                val hay = buildString {
+                    append(b.title).append(' ')
+                    append(b.originalTitle).append(' ')
+                    append(b.description).append(' ')
+                    append(b.genres.joinToString(" ")).append(' ')
+                    append(b.studios.joinToString(" ")).append(' ')
+                    append(b.compactCountriesLabel)
+                }.lowercase()
+                if (!q.split(Regex("\\s+")).all { hay.contains(it) }) return@filter false
+            }
+            true
+        }
+
+        return when (sortMode) {
+            CinemaSortMode.POPULAR -> filtered
+            CinemaSortMode.RATING_KP_DESC -> filtered.sortedWith(
+                compareByDescending<SmotrimBrandCard> { it.ratingKp ?: it.ratingImdb ?: -1.0 }
+                    .thenByDescending { it.yearFrom },
+            )
+            CinemaSortMode.YEAR_DESC -> filtered.sortedWith(
+                compareByDescending<SmotrimBrandCard> { if (it.yearFrom > 0) it.yearFrom else -1 }
+                    .thenByDescending { it.ratingKp ?: 0.0 },
+            )
+            CinemaSortMode.YEAR_ASC -> filtered.sortedWith(
+                compareBy<SmotrimBrandCard> { if (it.yearFrom > 0) it.yearFrom else Int.MAX_VALUE }
+                    .thenByDescending { it.ratingKp ?: 0.0 },
+            )
+            CinemaSortMode.TITLE_ASC -> filtered.sortedBy { it.title.lowercase() }
+        }
+    }
+}
 
 enum class ChannelContentSubMode(val titleRu: String) {
     SCHEDULE("Программа (12 дн.)"),
@@ -195,6 +309,9 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
     private val _catalogState = MutableStateFlow(CatalogUiState())
     val catalogState: StateFlow<CatalogUiState> = _catalogState.asStateFlow()
 
+    private val _cinemaState = MutableStateFlow(CinemaUiState())
+    val cinemaState: StateFlow<CinemaUiState> = _cinemaState.asStateFlow()
+
     private val _tvState = MutableStateFlow(LiveTvAndEpgUiState())
     val tvState: StateFlow<LiveTvAndEpgUiState> = _tvState.asStateFlow()
 
@@ -229,12 +346,14 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
 
     private var searchDebounceJob: Job? = null
     private var episodeSearchJob: Job? = null
+    private var cinemaLoadJob: Job? = null
     private var dunePollJob: Job? = null
 
     init {
         loadHomeSnapshotFast()
         refreshHomeShelves(silentIfCached = true)
-        loadCatalogCategory(SmotrimBrandCategory.ALL)
+        loadCatalogCategory(SmotrimBrandCategory.PROGRAMS)
+        loadCinemaCuratedShelves()
         viewModelScope.launch {
             val snap = settingsRepo.getSnapshot()
             refreshChannelsList()
@@ -426,6 +545,420 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
                 .onFailure {
                     _catalogState.update { it.copy(isLoadingMore = false) }
                 }
+        }
+    }
+
+    // --- Cinema Hall («Кинозал»: Подборки • Фильмы • Сериалы • Спектакли • Документальное • Мультфильмы) ---
+
+    fun loadCinemaCuratedShelves(forceReload: Boolean = false) {
+        val cur = _cinemaState.value
+        if (!forceReload && cur.curatedShelves.isNotEmpty()) return
+        if (cur.selectedTab == CinemaFormatTab.COLLECTIONS) {
+            _cinemaState.update { it.copy(isLoading = true, errorMessage = "") }
+        }
+        viewModelScope.launch {
+            val hideReg = settingsFlow.value.hideRegionalContent
+            api.fetchCinemaCuratedShelves(freeOnly = cur.freeOnly, hideRegional = hideReg)
+                .onSuccess { shelves ->
+                    _cinemaState.update {
+                        it.copy(
+                            curatedShelves = shelves,
+                            isLoading = if (it.selectedTab == CinemaFormatTab.COLLECTIONS) false else it.isLoading,
+                            errorMessage = if (it.selectedTab == CinemaFormatTab.COLLECTIONS) "" else it.errorMessage,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    if (_cinemaState.value.selectedTab == CinemaFormatTab.COLLECTIONS) {
+                        _cinemaState.update {
+                            it.copy(isLoading = false, errorMessage = err.message ?: "Ошибка загрузки подборок Кинозала")
+                        }
+                    }
+                }
+        }
+    }
+
+    fun selectCinemaTab(
+        tab: CinemaFormatTab,
+        overrideFilterUrl: String? = null,
+        overrideEra: CinemaEraPreset? = null,
+    ) {
+        cinemaLoadJob?.cancel()
+        if (tab == CinemaFormatTab.COLLECTIONS) {
+            _cinemaState.update {
+                it.copy(
+                    selectedTab = CinemaFormatTab.COLLECTIONS,
+                    isFiltersExpanded = false,
+                    errorMessage = "",
+                )
+            }
+            loadCinemaCuratedShelves(forceReload = _cinemaState.value.curatedShelves.isEmpty())
+            return
+        }
+
+        val targetEra = overrideEra ?: CinemaEraPreset.ALL
+        val baseUrl = overrideFilterUrl ?: tab.baseCatalogUrl.orEmpty()
+        _cinemaState.update {
+            it.copy(
+                selectedTab = tab,
+                eraPreset = targetEra,
+                activeFilterUrl = baseUrl,
+                spectacleGenreFilter = "",
+                spectacleCountryFilter = "",
+                inlineQuery = "",
+                rawBrands = emptyList(),
+                facets = emptyList(),
+                nextPageUrl = null,
+                hasMorePages = false,
+                totalServerCount = 0,
+                isLoading = true,
+                isLoadingMore = false,
+                errorMessage = "",
+            )
+        }
+        if (tab == CinemaFormatTab.SPECTACLES) {
+            loadSpectaclesTabInternal()
+        } else {
+            val effectiveUrl = if (targetEra.preferUssrSlug && overrideFilterUrl == null && baseUrl == "/movie") {
+                "/movie/su"
+            } else {
+                baseUrl
+            }
+            loadCinemaFacetUrlInternal(effectiveUrl, ensureMinDisplayed = 16)
+        }
+    }
+
+    fun openCinemaShelf(shelf: CinemaCuratedShelf) {
+        selectCinemaTab(
+            tab = shelf.targetTab,
+            overrideFilterUrl = shelf.targetFilterUrl,
+            overrideEra = shelf.targetEra,
+        )
+    }
+
+    fun selectCinemaFacetOption(groupKey: String, option: CinemaFacetOption) {
+        val cur = _cinemaState.value
+        if (cur.selectedTab == CinemaFormatTab.SPECTACLES) {
+            when (groupKey) {
+                "genres" -> _cinemaState.update {
+                    it.copy(spectacleGenreFilter = if (option.url == "all") "" else option.name)
+                }
+                "country" -> _cinemaState.update {
+                    it.copy(spectacleCountryFilter = if (option.url == "all") "" else option.name)
+                }
+            }
+            return
+        }
+        // When selecting an explicit server year option, clear conflicting decade preset
+        val nextEra = if (groupKey == "year") CinemaEraPreset.ALL else cur.eraPreset
+        _cinemaState.update {
+            it.copy(
+                eraPreset = nextEra,
+                activeFilterUrl = option.url,
+                isLoading = true,
+                rawBrands = emptyList(),
+                errorMessage = "",
+            )
+        }
+        loadCinemaFacetUrlInternal(option.url, ensureMinDisplayed = 16)
+    }
+
+    fun selectCinemaEraPreset(era: CinemaEraPreset) {
+        val cur = _cinemaState.value
+        if (cur.selectedTab == CinemaFormatTab.COLLECTIONS) {
+            selectCinemaTab(
+                tab = CinemaFormatTab.MOVIES,
+                overrideFilterUrl = if (era.preferUssrSlug) "/movie/su" else "/movie",
+                overrideEra = era,
+            )
+            return
+        }
+        _cinemaState.update { it.copy(eraPreset = era) }
+        if (cur.selectedTab == CinemaFormatTab.SPECTACLES) return
+
+        // Smart USSR server-side jump: if selecting a Soviet era and no specific country is active yet, use the USSR facet URL!
+        val countryGroup = cur.facets.firstOrNull { it.key == "country" }
+        val ussrOption = countryGroup?.options?.firstOrNull { it.name.equals("СССР", ignoreCase = true) }
+        val allCountriesOption = countryGroup?.options?.firstOrNull()
+        val isUssrSelectedNow = countryGroup?.selectedOption?.name?.equals("СССР", ignoreCase = true) == true
+
+        when {
+            era.preferUssrSlug && ussrOption != null && !isUssrSelectedNow -> {
+                _cinemaState.update { it.copy(activeFilterUrl = ussrOption.url, isLoading = true, rawBrands = emptyList()) }
+                loadCinemaFacetUrlInternal(ussrOption.url, ensureMinDisplayed = 18)
+            }
+            !era.preferUssrSlug && isUssrSelectedNow && allCountriesOption != null -> {
+                _cinemaState.update { it.copy(activeFilterUrl = allCountriesOption.url, isLoading = true, rawBrands = emptyList()) }
+                loadCinemaFacetUrlInternal(allCountriesOption.url, ensureMinDisplayed = 18)
+            }
+            else -> {
+                // Ensure enough pages are loaded so client-side decade filtering has plenty of matching cards
+                topUpCinemaPagesIfSparse(minDisplayed = 16)
+            }
+        }
+    }
+
+    fun selectCinemaRatingFilter(filter: CinemaRatingFilter) {
+        val cur = _cinemaState.value
+        if (cur.selectedTab == CinemaFormatTab.COLLECTIONS) {
+            _cinemaState.update { it.copy(ratingFilter = filter) }
+            selectCinemaTab(CinemaFormatTab.MOVIES)
+            return
+        }
+        _cinemaState.update { it.copy(ratingFilter = filter) }
+        if (filter != CinemaRatingFilter.ANY) {
+            topUpCinemaPagesIfSparse(minDisplayed = 14)
+        }
+    }
+
+    fun selectCinemaEpisodesFormatFilter(filter: CinemaEpisodesFormatFilter) {
+        _cinemaState.update { it.copy(episodesFormatFilter = filter) }
+        if (filter != CinemaEpisodesFormatFilter.ALL) {
+            topUpCinemaPagesIfSparse(minDisplayed = 14)
+        }
+    }
+
+    fun selectCinemaStudioFilter(studioTag: String) {
+        val next = if (_cinemaState.value.studioQueryFilter.equals(studioTag, ignoreCase = true)) "" else studioTag
+        _cinemaState.update { it.copy(studioQueryFilter = next) }
+        if (next.isNotBlank()) {
+            topUpCinemaPagesIfSparse(minDisplayed = 12)
+        }
+    }
+
+    fun setCinemaFreeOnly(freeOnly: Boolean) {
+        _cinemaState.update { it.copy(freeOnly = freeOnly) }
+        val cur = _cinemaState.value
+        when (cur.selectedTab) {
+            CinemaFormatTab.COLLECTIONS -> loadCinemaCuratedShelves(forceReload = true)
+            CinemaFormatTab.SPECTACLES -> Unit
+            else -> {
+                _cinemaState.update { it.copy(isLoading = true, rawBrands = emptyList()) }
+                loadCinemaFacetUrlInternal(cur.activeFilterUrl, ensureMinDisplayed = 16)
+            }
+        }
+    }
+
+    fun updateCinemaInlineQuery(query: String) {
+        _cinemaState.update { it.copy(inlineQuery = query) }
+    }
+
+    fun selectCinemaSortMode(mode: CinemaSortMode) {
+        _cinemaState.update { it.copy(sortMode = mode) }
+    }
+
+    fun cycleCinemaSortMode() {
+        val cur = _cinemaState.value
+        if (cur.selectedTab == CinemaFormatTab.COLLECTIONS) {
+            _cinemaState.update { it.copy(sortMode = CinemaSortMode.RATING_KP_DESC) }
+            selectCinemaTab(CinemaFormatTab.MOVIES)
+            postMessage("Кинозал • Сортировка: ${CinemaSortMode.RATING_KP_DESC.shortRu}")
+            return
+        }
+        val all = CinemaSortMode.entries
+        val next = all[(all.indexOf(cur.sortMode) + 1) % all.size]
+        _cinemaState.update { it.copy(sortMode = next) }
+        postMessage("Сортировка: ${next.labelRu}")
+    }
+
+    fun selectCinemaViewMode(mode: CinemaViewMode) {
+        _cinemaState.update { it.copy(viewMode = mode) }
+    }
+
+    fun cycleCinemaViewMode() {
+        val cur = _cinemaState.value
+        if (cur.selectedTab == CinemaFormatTab.COLLECTIONS) {
+            selectCinemaTab(CinemaFormatTab.MOVIES)
+            postMessage("Кинозал • Витрина фильмов (${cur.viewMode.labelRu})")
+            return
+        }
+        val next = if (cur.viewMode == CinemaViewMode.POSTER_GRID) {
+            CinemaViewMode.DETAILED_LIST
+        } else {
+            CinemaViewMode.POSTER_GRID
+        }
+        _cinemaState.update { it.copy(viewMode = next) }
+        postMessage("Вид Кинозала: ${next.labelRu}")
+    }
+
+    fun toggleCinemaFiltersPanel() {
+        val cur = _cinemaState.value
+        if (cur.selectedTab == CinemaFormatTab.COLLECTIONS) {
+            _cinemaState.update { it.copy(isFiltersExpanded = true) }
+            selectCinemaTab(CinemaFormatTab.MOVIES)
+            return
+        }
+        _cinemaState.update { it.copy(isFiltersExpanded = !it.isFiltersExpanded) }
+    }
+
+    fun resetCinemaFilters() {
+        val tab = _cinemaState.value.selectedTab
+        _cinemaState.update {
+            it.copy(
+                eraPreset = CinemaEraPreset.ALL,
+                ratingFilter = CinemaRatingFilter.ANY,
+                episodesFormatFilter = CinemaEpisodesFormatFilter.ALL,
+                studioQueryFilter = "",
+                freeOnly = true,
+                inlineQuery = "",
+                spectacleGenreFilter = "",
+                spectacleCountryFilter = "",
+            )
+        }
+        if (tab != CinemaFormatTab.COLLECTIONS) {
+            selectCinemaTab(tab)
+        }
+        postMessage("Фильтры Кинозала сброшены")
+    }
+
+    private fun loadSpectaclesTabInternal() {
+        cinemaLoadJob = viewModelScope.launch {
+            val hideReg = settingsFlow.value.hideRegionalContent
+            api.fetchAllSpectaclesCatalog(hideRegional = hideReg)
+                .onSuccess { list ->
+                    val genreCounts = list.flatMap { it.genres }.groupingBy { it }.eachCount()
+                        .entries.sortedByDescending { it.value }.map { it.key }
+                    val countries = list.map { it.compactCountriesLabel }
+                        .flatMap { it.split(",") }
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+
+                    val dynamicFacets = buildList {
+                        if (genreCounts.isNotEmpty()) {
+                            add(
+                                CinemaFacetGroup(
+                                    key = "genres",
+                                    placeholder = "Все жанры сцены",
+                                    options = listOf(CinemaFacetOption("Все жанры", "all", isSelected = true)) +
+                                        genreCounts.map { g -> CinemaFacetOption(g, g, isSelected = false) },
+                                ),
+                            )
+                        }
+                        if (countries.isNotEmpty()) {
+                            add(
+                                CinemaFacetGroup(
+                                    key = "country",
+                                    placeholder = "Страна",
+                                    options = listOf(CinemaFacetOption("Все страны", "all", isSelected = true)) +
+                                        countries.map { c -> CinemaFacetOption(c, c, isSelected = false) },
+                                ),
+                            )
+                        }
+                    }
+                    _cinemaState.update {
+                        it.copy(
+                            isLoading = false,
+                            rawBrands = list,
+                            totalServerCount = list.size,
+                            facets = dynamicFacets,
+                            hasMorePages = false,
+                            nextPageUrl = null,
+                            errorMessage = "",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _cinemaState.update {
+                        it.copy(isLoading = false, errorMessage = err.message ?: "Не удалось загрузить спектакли")
+                    }
+                }
+        }
+    }
+
+    private fun loadCinemaFacetUrlInternal(url: String, ensureMinDisplayed: Int = 16) {
+        cinemaLoadJob?.cancel()
+        cinemaLoadJob = viewModelScope.launch {
+            val hideReg = settingsFlow.value.hideRegionalContent
+            val freeOnly = _cinemaState.value.freeOnly
+            api.fetchCinemaCatalogFilter(
+                url = url,
+                freeOnly = freeOnly,
+                batchPages = 2,
+                hideRegional = hideReg,
+            ).onSuccess { page ->
+                _cinemaState.update {
+                    it.copy(
+                        isLoading = false,
+                        activeFilterUrl = page.currentUrl.ifBlank { url },
+                        nextPageUrl = page.nextPageUrl,
+                        hasMorePages = page.hasMorePages,
+                        totalServerCount = page.totalCount,
+                        facets = page.facets,
+                        rawBrands = page.brands,
+                        errorMessage = "",
+                    )
+                }
+                topUpCinemaPagesIfSparse(minDisplayed = ensureMinDisplayed)
+            }.onFailure { err ->
+                _cinemaState.update {
+                    it.copy(isLoading = false, errorMessage = err.message ?: "Не удалось загрузить раздел Кинозала")
+                }
+            }
+        }
+    }
+
+    private fun topUpCinemaPagesIfSparse(minDisplayed: Int) {
+        val snap = _cinemaState.value
+        if (snap.isLoading || snap.isLoadingMore || !snap.hasMorePages || snap.nextPageUrl.isNullOrBlank()) return
+        if (snap.displayedBrands().size >= minDisplayed) return
+
+        viewModelScope.launch {
+            var attempts = 0
+            while (attempts < 2) {
+                val cur = _cinemaState.value
+                if (cur.isLoading || cur.isLoadingMore || !cur.hasMorePages || cur.nextPageUrl.isNullOrBlank()) break
+                if (cur.displayedBrands().size >= minDisplayed) break
+                _cinemaState.update { it.copy(isLoadingMore = true) }
+                val hideReg = settingsFlow.value.hideRegionalContent
+                val nextRes = api.fetchCinemaCatalogFilter(
+                    url = cur.nextPageUrl!!,
+                    freeOnly = cur.freeOnly,
+                    batchPages = 2,
+                    hideRegional = hideReg,
+                ).getOrNull()
+                if (nextRes == null) {
+                    _cinemaState.update { it.copy(isLoadingMore = false) }
+                    break
+                }
+                _cinemaState.update { st ->
+                    st.copy(
+                        isLoadingMore = false,
+                        nextPageUrl = nextRes.nextPageUrl,
+                        hasMorePages = nextRes.hasMorePages,
+                        rawBrands = (st.rawBrands + nextRes.brands).distinctBy { it.brandId },
+                    )
+                }
+                attempts++
+            }
+        }
+    }
+
+    fun loadMoreCinemaBrands() {
+        val cur = _cinemaState.value
+        if (cur.selectedTab == CinemaFormatTab.COLLECTIONS || cur.selectedTab == CinemaFormatTab.SPECTACLES) return
+        if (cur.isLoading || cur.isLoadingMore || !cur.hasMorePages || cur.nextPageUrl.isNullOrBlank()) return
+
+        _cinemaState.update { it.copy(isLoadingMore = true) }
+        viewModelScope.launch {
+            val hideReg = settingsFlow.value.hideRegionalContent
+            api.fetchCinemaCatalogFilter(
+                url = cur.nextPageUrl!!,
+                freeOnly = cur.freeOnly,
+                batchPages = 2,
+                hideRegional = hideReg,
+            ).onSuccess { nextPage ->
+                _cinemaState.update { st ->
+                    st.copy(
+                        isLoadingMore = false,
+                        nextPageUrl = nextPage.nextPageUrl,
+                        hasMorePages = nextPage.hasMorePages,
+                        rawBrands = (st.rawBrands + nextPage.brands).distinctBy { it.brandId },
+                    )
+                }
+            }.onFailure {
+                _cinemaState.update { it.copy(isLoadingMore = false) }
+            }
         }
     }
 
@@ -1380,6 +1913,7 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
             refreshChannelsList()
             refreshHomeShelves(silentIfCached = false)
             loadCatalogCategory(_catalogState.value.selectedCategory)
+            loadCinemaCuratedShelves(forceReload = true)
         }
     }
 

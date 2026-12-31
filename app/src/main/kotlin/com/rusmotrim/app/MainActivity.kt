@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -80,7 +81,9 @@ import com.rusmotrim.app.data.model.PlayableMediaItem
 import com.rusmotrim.app.data.model.PlaybackSession
 import com.rusmotrim.app.data.model.PlayerPreferenceMode
 import com.rusmotrim.app.data.model.RemoteColorKey
+import com.rusmotrim.app.data.model.SmotrimBrandCategory
 import com.rusmotrim.app.data.model.SmotrimChannelGroup
+import com.rusmotrim.app.data.model.CinemaFormatTab
 import com.rusmotrim.app.data.model.TvUiMode
 import com.rusmotrim.app.ui.PlaybackLaunchCommand
 import com.rusmotrim.app.ui.SmotrimViewModel
@@ -94,6 +97,7 @@ import com.rusmotrim.app.ui.player.VideoPlaybackBridge
 import com.rusmotrim.app.ui.player.VideoPlayerActivity
 import com.rusmotrim.app.ui.screens.BrandDetailOverlayScreen
 import com.rusmotrim.app.ui.screens.CatalogRubricsScreen
+import com.rusmotrim.app.ui.screens.CinemaHallScreen
 import com.rusmotrim.app.ui.screens.GlobalSearchScreen
 import com.rusmotrim.app.ui.screens.HomeShowcaseScreen
 import com.rusmotrim.app.ui.screens.LiveTvAndArchiveScreen
@@ -120,9 +124,9 @@ import kotlinx.coroutines.launch
 
 private enum class MobileTab(val titleRu: String, val icon: ImageVector) {
     HOME("Главная", Icons.Filled.Home),
-    SEARCH("Поиск", Icons.Filled.Search),
     LIVE_TV("Эфир", Icons.Filled.LiveTv),
-    CATALOG("Каталог", Icons.Filled.VideoLibrary),
+    CINEMA("Кинозал", Icons.Filled.Movie),
+    CATALOG("Проекты", Icons.Filled.VideoLibrary),
     DOWNLOADS("Загрузки", Icons.Filled.Download),
 }
 
@@ -213,6 +217,7 @@ private fun RuSmotrimAdaptiveRoot(
     val homeState by vm.homeState.collectAsState()
     val searchState by vm.searchState.collectAsState()
     val catalogState by vm.catalogState.collectAsState()
+    val cinemaState by vm.cinemaState.collectAsState()
     val tvState by vm.tvState.collectAsState()
     val activeBrandDetail by vm.activeBrandDetailFlow.collectAsState()
     val activePersonDetail by vm.personDetailFlow.collectAsState()
@@ -244,6 +249,7 @@ private fun RuSmotrimAdaptiveRoot(
     var showTargetPicker by remember { mutableStateOf(false) }
     var showTvExitDialog by remember { mutableStateOf(false) }
     var searchFocusTrigger by remember { mutableIntStateOf(0) }
+    var cinemaSearchFocusTrigger by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(longBackExitRequests) {
         longBackExitRequests?.collect {
@@ -381,25 +387,56 @@ private fun RuSmotrimAdaptiveRoot(
         }
     }
 
-    // Color remote keys on Android TV / Dune Remote R3
+    // Color remote keys on Android TV / Dune Remote R3 (context-aware in «Кинозал» like RuCinema!)
     LaunchedEffect(remoteColorKeys) {
         remoteColorKeys?.collect { key ->
-            when (key) {
-                RemoteColorKey.BLUE -> {
-                    vm.closeAllOverlays()
-                    if (useTvInterface) tvSection = TvLampaSection.SEARCH else mobileTab = MobileTab.SEARCH
-                    searchFocusTrigger++
+            val inCinemaScreen = activePersonDetail == null &&
+                activeBrandDetail == null &&
+                ((useTvInterface && tvSection == TvLampaSection.CINEMA) ||
+                    (!useTvInterface && mobileOverlaySection == null && mobileTab == MobileTab.CINEMA))
+
+            if (inCinemaScreen && !tvSidebarOpen) {
+                when (key) {
+                    RemoteColorKey.RED -> vm.cycleCinemaViewMode()
+                    RemoteColorKey.GREEN -> vm.toggleCinemaFiltersPanel()
+                    RemoteColorKey.YELLOW -> vm.cycleCinemaSortMode()
+                    RemoteColorKey.BLUE -> cinemaSearchFocusTrigger++
                 }
-                RemoteColorKey.GREEN -> {
-                    vm.closeAllOverlays()
-                    if (useTvInterface) tvSection = TvLampaSection.LIVE_TV else mobileTab = MobileTab.LIVE_TV
-                }
-                RemoteColorKey.YELLOW -> {
-                    vm.closeAllOverlays()
-                    if (useTvInterface) tvSection = TvLampaSection.DOWNLOADS else mobileTab = MobileTab.DOWNLOADS
-                }
-                RemoteColorKey.RED -> {
-                    if (useTvInterface) tvSidebarOpen = !tvSidebarOpen
+            } else {
+                when (key) {
+                    RemoteColorKey.BLUE -> {
+                        vm.closeAllOverlays()
+                        if (useTvInterface) {
+                            tvSidebarOpen = false
+                            tvSection = TvLampaSection.SEARCH
+                        } else {
+                            mobileOverlaySection = "SEARCH"
+                        }
+                        searchFocusTrigger++
+                    }
+                    RemoteColorKey.GREEN -> {
+                        vm.closeAllOverlays()
+                        if (useTvInterface) {
+                            tvSidebarOpen = false
+                            tvSection = TvLampaSection.CINEMA
+                        } else {
+                            mobileOverlaySection = null
+                            mobileTab = MobileTab.CINEMA
+                        }
+                    }
+                    RemoteColorKey.YELLOW -> {
+                        vm.closeAllOverlays()
+                        if (useTvInterface) {
+                            tvSidebarOpen = false
+                            tvSection = TvLampaSection.DOWNLOADS
+                        } else {
+                            mobileOverlaySection = null
+                            mobileTab = MobileTab.DOWNLOADS
+                        }
+                    }
+                    RemoteColorKey.RED -> {
+                        if (useTvInterface) tvSidebarOpen = !tvSidebarOpen
+                    }
                 }
             }
         }
@@ -461,6 +498,7 @@ private fun RuSmotrimAdaptiveRoot(
                     openGlobalSearch: () -> Unit,
                     openLiveChannelId: (Int) -> Unit,
                     openCatalog: () -> Unit,
+                    openCinemaTab: (CinemaFormatTab) -> Unit,
                     currentKey: String,
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
@@ -488,8 +526,16 @@ private fun RuSmotrimAdaptiveRoot(
                                     onOpenBrand = { vm.openBrandDetail(it.brandId, it) },
                                     onToggleFavoriteBrand = vm::toggleFavoriteBrand,
                                     onOpenCategoryInCatalog = { cat ->
-                                        vm.loadCatalogCategory(cat)
-                                        openCatalog()
+                                        when (cat) {
+                                            SmotrimBrandCategory.FILMS -> openCinemaTab(CinemaFormatTab.MOVIES)
+                                            SmotrimBrandCategory.SERIES -> openCinemaTab(CinemaFormatTab.SERIES)
+                                            SmotrimBrandCategory.SPECTACLES -> openCinemaTab(CinemaFormatTab.SPECTACLES)
+                                            SmotrimBrandCategory.CARTOONS -> openCinemaTab(CinemaFormatTab.CARTOONS)
+                                            else -> {
+                                                vm.loadCatalogCategory(cat)
+                                                openCatalog()
+                                            }
+                                        }
                                     },
                                     onResumeHistory = vm::resumeFromWatchHistory,
                                 )
@@ -556,6 +602,35 @@ private fun RuSmotrimAdaptiveRoot(
                                         vm.submitGlobalSearch(queryTitle)
                                     },
                                     onToggleFavoriteChannel = vm::toggleFavoriteChannel,
+                                )
+                                "CINEMA" -> CinemaHallScreen(
+                                    state = cinemaState,
+                                    favoriteKeys = favoriteKeys,
+                                    imageLoader = vm.imageLoader,
+                                    inlineSearchFocusTrigger = cinemaSearchFocusTrigger,
+                                    onSelectTab = { vm.selectCinemaTab(it) },
+                                    onOpenCuratedShelf = vm::openCinemaShelf,
+                                    onSelectFacetOption = vm::selectCinemaFacetOption,
+                                    onSelectEraPreset = vm::selectCinemaEraPreset,
+                                    onSelectRatingFilter = vm::selectCinemaRatingFilter,
+                                    onSelectEpisodesFormatFilter = vm::selectCinemaEpisodesFormatFilter,
+                                    onSelectStudioFilter = vm::selectCinemaStudioFilter,
+                                    onSetFreeOnly = vm::setCinemaFreeOnly,
+                                    onInlineQueryChange = vm::updateCinemaInlineQuery,
+                                    onSearchAcrossPlatform = { q ->
+                                        openGlobalSearch()
+                                        vm.submitGlobalSearch(q)
+                                    },
+                                    onSelectSortMode = vm::selectCinemaSortMode,
+                                    onCycleSortMode = vm::cycleCinemaSortMode,
+                                    onSelectViewMode = vm::selectCinemaViewMode,
+                                    onCycleViewMode = vm::cycleCinemaViewMode,
+                                    onToggleFiltersPanel = vm::toggleCinemaFiltersPanel,
+                                    onResetFilters = vm::resetCinemaFilters,
+                                    onRefreshCollections = { vm.loadCinemaCuratedShelves(forceReload = true) },
+                                    onLoadMore = vm::loadMoreCinemaBrands,
+                                    onOpenBrand = { vm.openBrandDetail(it.brandId, it) },
+                                    onToggleFavoriteBrand = vm::toggleFavoriteBrand,
                                 )
                                 "CATALOG" -> CatalogRubricsScreen(
                                     state = catalogState,
@@ -766,6 +841,10 @@ private fun RuSmotrimAdaptiveRoot(
                                         tvSection = TvLampaSection.LIVE_TV
                                     },
                                     openCatalog = { tvSection = TvLampaSection.CATALOG },
+                                    openCinemaTab = { cTab ->
+                                        vm.selectCinemaTab(cTab)
+                                        tvSection = TvLampaSection.CINEMA
+                                    },
                                     currentKey = tvSection.name,
                                 )
                             }
@@ -791,6 +870,15 @@ private fun RuSmotrimAdaptiveRoot(
                                         )
                                     }
                                     NavigationRailItem(
+                                        selected = mobileOverlaySection == "SEARCH",
+                                        onClick = {
+                                            mobileOverlaySection = "SEARCH"
+                                            searchFocusTrigger++
+                                        },
+                                        icon = { Icon(Icons.Filled.Search, contentDescription = "Поиск") },
+                                        label = { Text("Поиск", fontSize = 11.sp) },
+                                    )
+                                    NavigationRailItem(
                                         selected = mobileOverlaySection == "HISTORY",
                                         onClick = { mobileOverlaySection = "HISTORY" },
                                         icon = { Icon(Icons.Filled.History, contentDescription = "История") },
@@ -815,6 +903,7 @@ private fun RuSmotrimAdaptiveRoot(
                                 // Compact 1-line Mobile/Tablet Top Bar with 1-tap History & Favorites buttons
                                 val topBarTitle = if (isTabletWide) {
                                     when (mobileOverlaySection) {
+                                        "SEARCH" -> "RuSmotrim • Поиск"
                                         "HISTORY" -> "RuSmotrim • История"
                                         "FAVORITES" -> "RuSmotrim • Избранное"
                                         "SETTINGS" -> "RuSmotrim • Настройки"
@@ -822,6 +911,7 @@ private fun RuSmotrimAdaptiveRoot(
                                     }
                                 } else {
                                     when (mobileOverlaySection) {
+                                        "SEARCH" -> "Поиск"
                                         "HISTORY" -> "История"
                                         "FAVORITES" -> "Избранное"
                                         "SETTINGS" -> "Настройки"
@@ -855,6 +945,22 @@ private fun RuSmotrimAdaptiveRoot(
                                             compactMobile = !isTabletWide,
                                         )
                                         if (!isTabletWide) {
+                                            IconButton(
+                                                onClick = {
+                                                    if (mobileOverlaySection == "SEARCH") {
+                                                        mobileOverlaySection = null
+                                                    } else {
+                                                        mobileOverlaySection = "SEARCH"
+                                                        searchFocusTrigger++
+                                                    }
+                                                },
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.Search,
+                                                    contentDescription = "Глобальный поиск",
+                                                    tint = if (mobileOverlaySection == "SEARCH") SmotrimCyan else Color(0xFFB3C0D6),
+                                                )
+                                            }
                                             IconButton(
                                                 onClick = {
                                                     mobileOverlaySection = if (mobileOverlaySection == "HISTORY") null else "HISTORY"
@@ -896,8 +1002,7 @@ private fun RuSmotrimAdaptiveRoot(
                                     val key = mobileOverlaySection ?: mobileTab.name
                                     RenderMainBody(
                                         openGlobalSearch = {
-                                            mobileOverlaySection = null
-                                            mobileTab = MobileTab.SEARCH
+                                            mobileOverlaySection = "SEARCH"
                                             searchFocusTrigger++
                                         },
                                         openLiveChannelId = { cid ->
@@ -908,6 +1013,11 @@ private fun RuSmotrimAdaptiveRoot(
                                         openCatalog = {
                                             mobileOverlaySection = null
                                             mobileTab = MobileTab.CATALOG
+                                        },
+                                        openCinemaTab = { cTab ->
+                                            mobileOverlaySection = null
+                                            vm.selectCinemaTab(cTab)
+                                            mobileTab = MobileTab.CINEMA
                                         },
                                         currentKey = key,
                                     )

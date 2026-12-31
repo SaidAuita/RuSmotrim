@@ -304,5 +304,108 @@ class SmotrimPlatformRepositoryTest {
         val firstVodId = eps.episodes.first().vodPublicId!!
         val vod = repo.fetchVodStreams(firstVodId).getOrThrow()
         assertNotNull(vod.bestDownloadLink(1080))
+
+        val ussrCinema = repo.fetchCinemaCatalogFilter("/movie/su", freeOnly = true, batchPages = 2).getOrThrow()
+        assertTrue(ussrCinema.brands.size >= 15)
+        assertTrue(ussrCinema.facets.isNotEmpty())
+    }
+
+    @Test
+    fun parsesCinemaCatalogFilterFacetsPaginationAndClientFilters() {
+        assertEquals(
+            "/movie/detectives?filter&subscription=free",
+            SmotrimPlatformRepository.applyCinemaUrlModifiers("/movie/detectives", freeOnly = true),
+        )
+        assertEquals(
+            "/movie/detectives",
+            SmotrimPlatformRepository.applyCinemaUrlModifiers("/movie/detectives?filter&subscription=free", freeOnly = false),
+        )
+
+        val rawCinemaJson = """
+            {
+              "data": {
+                "catalogFilter": {
+                  "title": "Фильмы",
+                  "url": "/movie/su?filter&subscription=free",
+                  "paginatorInfo": {
+                    "currentPage": 1,
+                    "lastPage": 119,
+                    "hasMorePages": true,
+                    "total": 1772
+                  },
+                  "paginator": {
+                    "pages": [
+                      { "page": 1, "name": "current", "link": "/movie/su?filter&subscription=free" },
+                      { "page": 2, "name": "next", "link": "/movie/su/page2?filter&subscription=free" }
+                    ]
+                  },
+                  "filters": [
+                    {
+                      "name": "genres",
+                      "placeholder": "Все жанры",
+                      "options": [
+                        { "name": "Все жанры", "url": "/movie/su", "isSelected": true },
+                        { "name": "Комедии", "url": "/movie/comedies/su", "isSelected": false }
+                      ]
+                    }
+                  ],
+                  "data": [
+                    {
+                      "id": 101,
+                      "title": "12 стульев",
+                      "ratingKp": 8.3,
+                      "yearReleasedFrom": 1976,
+                      "publishedEpisodesCount": 4,
+                      "numberOfEpisodesFree": 4,
+                      "type": { "id": 1, "name": "Фильм", "code": "film" },
+                      "tariff": { "id": 4, "name": "Без подписки", "code": "public_content" },
+                      "genres": [{ "name": "Комедии" }, { "name": "Экранизации" }],
+                      "countries": [{ "name": "Союз Советских Социалистических республик" }],
+                      "studios": [{ "title": "Экран" }]
+                    },
+                    {
+                      "id": 102,
+                      "title": "Морозко",
+                      "ratingKp": 8.2,
+                      "yearReleasedFrom": 1964,
+                      "publishedEpisodesCount": 1,
+                      "numberOfEpisodesFree": 1,
+                      "type": { "id": 1, "name": "Фильм", "code": "film" },
+                      "tariff": { "id": 4, "name": "Без подписки", "code": "public_content" },
+                      "genres": [{ "name": "Сказки" }, { "name": "Комедии" }],
+                      "countries": [{ "name": "Союз Советских Социалистических республик" }],
+                      "studios": [{ "title": "Киностудия Горького" }]
+                    }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val page = SmotrimPlatformRepository.parseCinemaCatalogFilterJson(rawCinemaJson)
+        assertEquals(1772, page.totalCount)
+        assertEquals("/movie/su/page2?filter&subscription=free", page.nextPageUrl)
+        assertEquals(1, page.facets.size)
+        assertEquals(2, page.brands.size)
+        assertEquals("СССР", page.brands.first().compactCountriesLabel)
+        assertTrue(page.brands.first().isFreeContent)
+
+        val state70s = com.rusmotrim.app.ui.CinemaUiState(
+            selectedTab = com.rusmotrim.app.data.model.CinemaFormatTab.MOVIES,
+            eraPreset = com.rusmotrim.app.data.model.CinemaEraPreset.SOVIET_70S,
+            ratingFilter = com.rusmotrim.app.data.model.CinemaRatingFilter.KP_8_PLUS,
+            episodesFormatFilter = com.rusmotrim.app.data.model.CinemaEpisodesFormatFilter.MINI_SERIES,
+            rawBrands = page.brands,
+        )
+        val filtered70s = state70s.displayedBrands()
+        assertEquals(1, filtered70s.size)
+        assertEquals("12 стульев", filtered70s.first().title)
+
+        val stateGorky = com.rusmotrim.app.ui.CinemaUiState(
+            selectedTab = com.rusmotrim.app.data.model.CinemaFormatTab.MOVIES,
+            studioQueryFilter = "Горького",
+            rawBrands = page.brands,
+        )
+        assertEquals(listOf("Морозко"), stateGorky.displayedBrands().map { it.title })
     }
 }

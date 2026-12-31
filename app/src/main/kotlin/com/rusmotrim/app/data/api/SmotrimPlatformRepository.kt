@@ -1,5 +1,11 @@
 package com.rusmotrim.app.data.api
 
+import com.rusmotrim.app.data.model.CinemaCatalogPage
+import com.rusmotrim.app.data.model.CinemaCuratedShelf
+import com.rusmotrim.app.data.model.CinemaEraPreset
+import com.rusmotrim.app.data.model.CinemaFacetGroup
+import com.rusmotrim.app.data.model.CinemaFacetOption
+import com.rusmotrim.app.data.model.CinemaFormatTab
 import com.rusmotrim.app.data.model.SmotrimBrandCard
 import com.rusmotrim.app.data.model.SmotrimBrandCategory
 import com.rusmotrim.app.data.model.SmotrimBrandDetail
@@ -253,6 +259,230 @@ class SmotrimPlatformRepository(
                 parsed.copy(brands = parsed.brands.filter { !it.effectiveIsRegional })
             } else {
                 parsed
+            }
+        }
+    }
+
+    /**
+     * Loads faceted Cinema Hall (`Кинозал`) catalog via Smotrim's native `catalogFilter(url)` GraphQL engine
+     * (`/movie`, `/serials`, `/movie/documentaries`, `/animation`, plus compound genre/sub-genre/country/year/free URLs).
+     * Automatically batches 2 consecutive server pages (30 cards) on initial load so 4-5 column TV grids are rich immediately.
+     */
+    suspend fun fetchCinemaCatalogFilter(
+        url: String,
+        freeOnly: Boolean = true,
+        batchPages: Int = 2,
+        hideRegional: Boolean = true,
+    ): Result<CinemaCatalogPage> = withContext(Dispatchers.IO) {
+        runCatching {
+            val effectiveUrl = applyCinemaUrlModifiers(url, freeOnly = freeOnly)
+            val firstRaw = executeGraphQlSync(
+                operationName = OP_CINEMA_CATALOG_FILTER,
+                query = QUERY_CINEMA_CATALOG_FILTER,
+                variablesObj = buildJsonObject { put("url", JsonPrimitive(effectiveUrl)) },
+            )
+            var combined = parseCinemaCatalogFilterJson(firstRaw, fallbackUrl = effectiveUrl)
+            var remainingExtra = (batchPages - 1).coerceIn(0, 3)
+
+            while (remainingExtra > 0 && combined.hasMorePages && !combined.nextPageUrl.isNullOrBlank()) {
+                val nextUrl = applyCinemaUrlModifiers(combined.nextPageUrl!!, freeOnly = freeOnly)
+                val nextPage = runCatching {
+                    val nextRaw = executeGraphQlSync(
+                        operationName = OP_CINEMA_CATALOG_FILTER,
+                        query = QUERY_CINEMA_CATALOG_FILTER,
+                        variablesObj = buildJsonObject { put("url", JsonPrimitive(nextUrl)) },
+                    )
+                    parseCinemaCatalogFilterJson(nextRaw, fallbackUrl = nextUrl)
+                }.getOrNull() ?: break
+
+                combined = combined.copy(
+                    nextPageUrl = nextPage.nextPageUrl,
+                    currentPage = nextPage.currentPage,
+                    hasMorePages = nextPage.hasMorePages,
+                    brands = (combined.brands + nextPage.brands).distinctBy { it.brandId },
+                )
+                remainingExtra--
+            }
+
+            if (hideRegional) {
+                combined.copy(brands = combined.brands.filter { !it.effectiveIsRegional })
+            } else {
+                combined
+            }
+        }
+    }
+
+    /**
+     * Loads the complete Theatre / Opera / Ballet / Teleplay (`type_id = 7`, ~140 productions) catalog in parallel
+     * and constructs dynamic facet groups (`genres`, `country`, `year`) so «Спектакли» supports full multi-dimensional filtering.
+     */
+    suspend fun fetchAllSpectaclesCatalog(
+        hideRegional: Boolean = true,
+    ): Result<List<SmotrimBrandCard>> = withContext(Dispatchers.IO) {
+        runCatching {
+            coroutineScope {
+                val p1Def = async { fetchCatalogBrands(typeId = 7, page = 1, first = 60, hideRegional = hideRegional).getOrThrow() }
+                val p2Def = async { fetchCatalogBrands(typeId = 7, page = 2, first = 60, hideRegional = hideRegional).getOrNull() }
+                val p3Def = async { fetchCatalogBrands(typeId = 7, page = 3, first = 60, hideRegional = hideRegional).getOrNull() }
+                val p4Def = async { fetchCatalogBrands(typeId = 7, page = 4, first = 60, hideRegional = hideRegional).getOrNull() }
+                val p1 = p1Def.await()
+                val all = buildList {
+                    addAll(p1.brands)
+                    p2Def.await()?.brands?.let(::addAll)
+                    p3Def.await()?.brands?.let(::addAll)
+                    p4Def.await()?.brands?.let(::addAll)
+                }.distinctBy { it.brandId }
+                all
+            }
+        }
+    }
+
+    /**
+     * Loads curated editorial shelves for the «Подборки» tab of «Кинозал» in parallel.
+     */
+    suspend fun fetchCinemaCuratedShelves(
+        freeOnly: Boolean = true,
+        hideRegional: Boolean = true,
+    ): Result<List<CinemaCuratedShelf>> = withContext(Dispatchers.IO) {
+        runCatching {
+            coroutineScope {
+                suspend fun loadUrlBrands(slug: String): List<SmotrimBrandCard> =
+                    runCatching {
+                        val effective = applyCinemaUrlModifiers(slug, freeOnly = freeOnly)
+                        val raw = executeGraphQlSync(
+                            operationName = OP_CINEMA_CATALOG_FILTER,
+                            query = QUERY_CINEMA_CATALOG_FILTER,
+                            variablesObj = buildJsonObject { put("url", JsonPrimitive(effective)) },
+                        )
+                        val page = parseCinemaCatalogFilterJson(raw, fallbackUrl = effective)
+                        if (hideRegional) page.brands.filter { !it.effectiveIsRegional } else page.brands
+                    }.getOrDefault(emptyList())
+
+                val sovietGoldDef = async { loadUrlBrands("/movie/su") }
+                val russianNewDef = async { loadUrlBrands("/movie/ru") }
+                val adaptationsDef = async { loadUrlBrands("/movie/adaptations") }
+                val comediesDef = async { loadUrlBrands("/movie/comedies") }
+                val seriesDef = async { loadUrlBrands("/serials") }
+                val warHistDef = async { loadUrlBrands("/movie/historical") }
+                val spectaclesDef = async {
+                    fetchCatalogBrands(typeId = 7, page = 1, first = 20, hideRegional = hideRegional)
+                        .getOrNull()?.brands
+                        ?.filter { !freeOnly || it.isFreeContent }
+                        .orEmpty()
+                }
+                val docsDef = async { loadUrlBrands("/movie/documentaries") }
+                val cartoonsDef = async { loadUrlBrands("/animation") }
+
+                buildList {
+                    sovietGoldDef.await().takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            CinemaCuratedShelf(
+                                id = "cinema_soviet_gold",
+                                title = "Золотой фонд советского кино",
+                                subtitle = "Мосфильм • Киностудия им. М. Горького • Ленфильм",
+                                targetTab = CinemaFormatTab.MOVIES,
+                                targetFilterUrl = "/movie/su",
+                                targetEra = CinemaEraPreset.SOVIET_ALL,
+                                brands = it,
+                            ),
+                        )
+                    }
+                    russianNewDef.await().takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            CinemaCuratedShelf(
+                                id = "cinema_ru_movies",
+                                title = "Современное российское кино",
+                                subtitle = "Премьеры, драмы, комедии и хиты проката",
+                                targetTab = CinemaFormatTab.MOVIES,
+                                targetFilterUrl = "/movie/ru",
+                                brands = it,
+                            ),
+                        )
+                    }
+                    adaptationsDef.await().takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            CinemaCuratedShelf(
+                                id = "cinema_adaptations",
+                                title = "Экранизации классической литературы",
+                                subtitle = "Русская и мировая классика на экране",
+                                targetTab = CinemaFormatTab.MOVIES,
+                                targetFilterUrl = "/movie/adaptations",
+                                brands = it,
+                            ),
+                        )
+                    }
+                    seriesDef.await().takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            CinemaCuratedShelf(
+                                id = "cinema_top_series",
+                                title = "Популярные сериалы и телероманы",
+                                subtitle = "Детективы, исторические саги и мелодрамы",
+                                targetTab = CinemaFormatTab.SERIES,
+                                targetFilterUrl = "/serials",
+                                brands = it,
+                            ),
+                        )
+                    }
+                    comediesDef.await().takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            CinemaCuratedShelf(
+                                id = "cinema_comedies",
+                                title = "Любимые комедии для всей семьи",
+                                subtitle = "Классика юмора и лирические комедии",
+                                targetTab = CinemaFormatTab.MOVIES,
+                                targetFilterUrl = "/movie/comedies",
+                                brands = it,
+                            ),
+                        )
+                    }
+                    warHistDef.await().takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            CinemaCuratedShelf(
+                                id = "cinema_historical",
+                                title = "Историческое и военное кино",
+                                subtitle = "Эпохи, биографии и великие события",
+                                targetTab = CinemaFormatTab.MOVIES,
+                                targetFilterUrl = "/movie/historical",
+                                brands = it,
+                            ),
+                        )
+                    }
+                    spectaclesDef.await().takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            CinemaCuratedShelf(
+                                id = "cinema_spectacles",
+                                title = "Театр, опера, балет и телеспектакли",
+                                subtitle = "Постановки ведущих театров страны и Гостелерадиофонд",
+                                targetTab = CinemaFormatTab.SPECTACLES,
+                                brands = it,
+                            ),
+                        )
+                    }
+                    docsDef.await().takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            CinemaCuratedShelf(
+                                id = "cinema_documentaries",
+                                title = "Документальное кино",
+                                subtitle = "Наука, искусство, история и портреты эпохи",
+                                targetTab = CinemaFormatTab.DOCUMENTARIES,
+                                targetFilterUrl = "/movie/documentaries",
+                                brands = it,
+                            ),
+                        )
+                    }
+                    cartoonsDef.await().takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            CinemaCuratedShelf(
+                                id = "cinema_animation",
+                                title = "Мультфильмы и сказки",
+                                subtitle = "Союзмультфильм и современная анимация",
+                                targetTab = CinemaFormatTab.CARTOONS,
+                                targetFilterUrl = "/animation",
+                                brands = it,
+                            ),
+                        )
+                    }
+                }
             }
         }
     }
@@ -518,6 +748,7 @@ class SmotrimPlatformRepository(
         const val OP_EPISODES_QUERY = "EpisodesQuery"
         const val OP_POPULAR_BRANDS = "PopularBrandsOfWeek"
         const val OP_CATALOG_BRANDS = "CatalogBrandsQuery"
+        const val OP_CINEMA_CATALOG_FILTER = "CinemaCatalogFilterQuery"
         const val OP_BRAND_DETAIL = "BrandDetailQuery"
         const val OP_PERSON_DETAIL = "PersonDetailQuery"
         const val OP_CHANNEL_EPG_DAYS = "ChannelEpgDays"
@@ -551,7 +782,12 @@ class SmotrimPlatformRepository(
             isRegional
             publishedEpisodesCount
             publishedSeasonsCount
+            numberOfEpisodesFree
             type { id name code }
+            tariff { id name code }
+            genres { name }
+            countries { name }
+            studios { title }
             channels { id title isRegional }
             images(presets: [Small, Medium, Large]) {
               ... on Image {
@@ -673,6 +909,40 @@ class SmotrimPlatformRepository(
                   lastPage
                   hasMorePages
                   total
+                }
+                data {
+                  $BRAND_CARD_FIELDS
+                }
+              }
+            }
+        """.trimIndent()
+
+        val QUERY_CINEMA_CATALOG_FILTER = """
+            query CinemaCatalogFilterQuery(${'$'}url: String!) {
+              catalogFilter(url: ${'$'}url) {
+                title
+                url
+                paginatorInfo {
+                  currentPage
+                  lastPage
+                  hasMorePages
+                  total
+                }
+                paginator {
+                  pages {
+                    page
+                    name
+                    link
+                  }
+                }
+                filters {
+                  name
+                  placeholder
+                  options {
+                    name
+                    url
+                    isSelected
+                  }
                 }
                 data {
                   $BRAND_CARD_FIELDS
@@ -835,12 +1105,12 @@ class SmotrimPlatformRepository(
                 images(presets: [Small, Medium]) {
                   presets { name link width height }
                 }
-                brandsScripted(first: 24, page: 1) {
+                brandsScripted(first: 40, page: 1) {
                   data {
                     $BRAND_CARD_FIELDS
                   }
                 }
-                brandsNonScripted(first: 24, page: 1) {
+                brandsNonScripted(first: 40, page: 1) {
                   data {
                     $BRAND_CARD_FIELDS
                   }
@@ -1112,6 +1382,30 @@ class SmotrimPlatformRepository(
             val title = obj.str("title")
             if (title.isBlank()) return null
             val typeObj = obj["type"].asObjOrNull()
+            val tariffObj = obj["tariff"].asObjOrNull()
+            val tariffCode = tariffObj?.str("code").orEmpty()
+            val tariffName = tariffObj?.str("name").orEmpty()
+            val freeEps = obj.intOrNullSafe("numberOfEpisodesFree") ?: 0
+            val totalEps = obj.intOrNullSafe("publishedEpisodesCount") ?: 0
+            val isPaidOnly = (tariffCode.isNotBlank() && !tariffCode.equals("public_content", ignoreCase = true) && freeEps <= 0) ||
+                (tariffName.contains("подписк", ignoreCase = true) && !tariffName.contains("Без подписки", ignoreCase = true) && freeEps <= 0)
+
+            val genres = obj["genres"].asArrOrNull()
+                ?.mapNotNull { it.asObjOrNull()?.str("name")?.trim()?.takeIf(String::isNotBlank) }
+                ?.distinct()
+                .orEmpty()
+            val countries = obj["countries"].asArrOrNull()
+                ?.mapNotNull { it.asObjOrNull()?.str("name")?.trim()?.takeIf(String::isNotBlank) }
+                ?.distinct()
+                .orEmpty()
+            val studios = obj["studios"].asArrOrNull()
+                ?.mapNotNull { el ->
+                    val sObj = el.asObjOrNull() ?: return@mapNotNull null
+                    sObj.str("title").ifBlank { sObj.str("name") }.trim().takeIf(String::isNotBlank)
+                }
+                ?.distinct()
+                .orEmpty()
+
             val imgWide = extractBestImageUrl(obj["images"], preferPortrait = false)
             val imgPortrait = extractBestImageUrl(obj["images"], preferPortrait = true)
             return SmotrimBrandCard(
@@ -1127,8 +1421,13 @@ class SmotrimPlatformRepository(
                 yearFrom = obj.intOrNullSafe("yearReleasedFrom") ?: 0,
                 yearTo = obj.intOrNullSafe("yearReleasedTo") ?: 0,
                 ageRestriction = formatAgeRestrictionRu(obj.str("ageRestriction")),
-                episodesCount = obj.intOrNullSafe("publishedEpisodesCount") ?: 0,
+                episodesCount = totalEps,
                 seasonsCount = obj.intOrNullSafe("publishedSeasonsCount") ?: 0,
+                freeEpisodesCount = freeEps,
+                isFreeContent = !isPaidOnly,
+                genres = genres,
+                countries = countries,
+                studios = studios,
                 imageUrl = imgWide,
                 posterUrl = imgPortrait ?: imgWide,
                 isRegional = obj.bool("isRegional") || floorHint.contains("регион", ignoreCase = true),
@@ -1371,6 +1670,96 @@ class SmotrimPlatformRepository(
                 currentPage = paginator?.intOrNullSafe("currentPage") ?: 1,
                 hasMorePages = paginator?.bool("hasMorePages") ?: false,
                 totalCount = paginator?.intOrNullSafe("total") ?: list.size,
+            )
+        }
+
+        fun applyCinemaUrlModifiers(rawUrl: String, freeOnly: Boolean): String {
+            val trimmed = rawUrl.trim().ifBlank { "/movie" }
+            val withLeadingSlash = if (trimmed.startsWith("/")) trimmed else "/$trimmed"
+            val parts = withLeadingSlash.split("?", limit = 2)
+            val path = parts[0]
+            val existingQuery = parts.getOrNull(1).orEmpty()
+            val tokens = existingQuery
+                .split("&")
+                .map { it.trim() }
+                .filter { it.isNotBlank() && !it.startsWith("subscription=", ignoreCase = true) }
+                .toMutableList()
+
+            if (freeOnly) {
+                if (tokens.none { it.equals("filter", ignoreCase = true) }) {
+                    tokens.add(0, "filter")
+                }
+                tokens.add("subscription=free")
+            } else if (tokens.size == 1 && tokens.first().equals("filter", ignoreCase = true)) {
+                tokens.clear()
+            }
+            return if (tokens.isEmpty()) path else "$path?${tokens.joinToString("&")}"
+        }
+
+        fun parseCinemaCatalogFilterJson(
+            rawJson: String,
+            fallbackUrl: String = "/movie",
+        ): CinemaCatalogPage {
+            val root = compactJson.parseToJsonElement(rawJson).jsonObject
+            val cfObj = root["data"].asObjOrNull()?.get("catalogFilter").asObjOrNull()
+                ?: return CinemaCatalogPage(currentUrl = fallbackUrl)
+            val pInfo = cfObj["paginatorInfo"].asObjOrNull()
+            val currentPage = pInfo?.intOrNullSafe("currentPage") ?: 1
+            val hasMore = pInfo?.bool("hasMorePages") ?: false
+            val total = pInfo?.intOrNullSafe("total") ?: 0
+            val resolvedUrl = cfObj.str("url").ifBlank { fallbackUrl }
+
+            val pagesArr = cfObj["paginator"].asObjOrNull()?.get("pages").asArrOrNull()
+            val explicitNextLink = pagesArr
+                ?.mapNotNull { it.asObjOrNull() }
+                ?.firstOrNull {
+                    it.str("name").equals("next", ignoreCase = true) ||
+                        (it.intOrNullSafe("page") == currentPage + 1)
+                }
+                ?.str("link")
+                ?.takeIf { it.isNotBlank() }
+
+            val fallbackNextLink = if (hasMore && explicitNextLink == null) {
+                val baseParts = resolvedUrl.split("?", limit = 2)
+                val cleanPath = baseParts[0].replace(Regex("""/page\d+$"""), "")
+                val nextPath = "$cleanPath/page${currentPage + 1}"
+                if (baseParts.size > 1 && baseParts[1].isNotBlank()) "$nextPath?${baseParts[1]}" else nextPath
+            } else {
+                explicitNextLink
+            }
+
+            val facets = cfObj["filters"].asArrOrNull()?.mapNotNull { fEl ->
+                val fObj = fEl.asObjOrNull() ?: return@mapNotNull null
+                val key = fObj.str("name")
+                if (key.isBlank()) return@mapNotNull null
+                val placeholder = fObj.str("placeholder")
+                val opts = fObj["options"].asArrOrNull()?.mapNotNull { oEl ->
+                    val oObj = oEl.asObjOrNull() ?: return@mapNotNull null
+                    val oName = oObj.str("name")
+                    val oUrl = oObj.str("url")
+                    if (oName.isBlank() || oUrl.isBlank()) return@mapNotNull null
+                    CinemaFacetOption(
+                        name = oName,
+                        url = oUrl,
+                        isSelected = oObj.bool("isSelected"),
+                    )
+                }.orEmpty()
+                CinemaFacetGroup(key = key, placeholder = placeholder, options = opts)
+            }.orEmpty()
+
+            val brands = cfObj["data"].asArrOrNull()
+                ?.mapNotNull { it.asObjOrNull()?.let { b -> parseBrandCardObj(b) } }
+                .orEmpty()
+
+            return CinemaCatalogPage(
+                title = cfObj.str("title"),
+                currentUrl = resolvedUrl,
+                nextPageUrl = if (hasMore) fallbackNextLink else null,
+                currentPage = currentPage,
+                totalCount = total.coerceAtLeast(brands.size),
+                hasMorePages = hasMore && !fallbackNextLink.isNullOrBlank(),
+                facets = facets,
+                brands = brands,
             )
         }
 

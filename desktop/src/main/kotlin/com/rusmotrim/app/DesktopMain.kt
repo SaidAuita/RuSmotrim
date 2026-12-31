@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -59,9 +60,11 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
 import com.rusmotrim.app.data.download.PlatformStorageBridge
+import com.rusmotrim.app.data.model.CinemaFormatTab
 import com.rusmotrim.app.data.model.FavoriteKind
 import com.rusmotrim.app.data.model.LocalDownloadStatus
 import com.rusmotrim.app.data.model.PlayableMediaItem
+import com.rusmotrim.app.data.model.SmotrimBrandCategory
 import com.rusmotrim.app.data.model.SmotrimChannelGroup
 import com.rusmotrim.app.data.model.TvUiMode
 import com.rusmotrim.app.desktop.DesktopBackDispatcher
@@ -75,6 +78,7 @@ import com.rusmotrim.app.ui.components.PlaybackTargetBadgeButton
 import com.rusmotrim.app.ui.components.PlaybackTargetPickerDialog
 import com.rusmotrim.app.ui.screens.BrandDetailOverlayScreen
 import com.rusmotrim.app.ui.screens.CatalogRubricsScreen
+import com.rusmotrim.app.ui.screens.CinemaHallScreen
 import com.rusmotrim.app.ui.screens.GlobalSearchScreen
 import com.rusmotrim.app.ui.screens.HomeShowcaseScreen
 import com.rusmotrim.app.ui.screens.LiveTvAndArchiveScreen
@@ -102,7 +106,8 @@ private enum class DesktopTab(val titleRu: String, val icon: ImageVector) {
     HOME("Главная", Icons.Filled.Home),
     SEARCH("Поиск", Icons.Filled.Search),
     LIVE_TV("Эфир и Архив", Icons.Filled.LiveTv),
-    CATALOG("Каталог", Icons.Filled.VideoLibrary),
+    CINEMA("Кинозал", Icons.Filled.Movie),
+    CATALOG("Телепроекты", Icons.Filled.VideoLibrary),
     HISTORY("История", Icons.Filled.History),
     FAVORITES("Избранное", Icons.Filled.Star),
     DOWNLOADS("Загрузки", Icons.Filled.Download),
@@ -127,6 +132,7 @@ fun main() {
         val iconPainter = painterResource("rusmotrim_icon.png")
         val trayState = rememberTrayState()
         var searchTrigger by remember { mutableIntStateOf(0) }
+        var cinemaSearchTrigger by remember { mutableIntStateOf(0) }
         var desktopTab by remember { mutableStateOf(DesktopTab.HOME) }
         var tvSection by remember { mutableStateOf(TvLampaSection.HOME) }
 
@@ -183,11 +189,59 @@ fun main() {
                                     false
                                 }
                             }
+                            ev.key == Key.F9 -> {
+                                val isTv = vm.settingsFlow.value.tvUiMode == TvUiMode.TV
+                                val inCinema = vm.personDetailFlow.value == null &&
+                                    vm.activeBrandDetailFlow.value == null &&
+                                    ((isTv && tvSection == TvLampaSection.CINEMA) || (!isTv && desktopTab == DesktopTab.CINEMA))
+                                if (inCinema) {
+                                    vm.cycleCinemaViewMode()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            ev.key == Key.F10 -> {
+                                val isTv = vm.settingsFlow.value.tvUiMode == TvUiMode.TV
+                                val inCinema = vm.personDetailFlow.value == null &&
+                                    vm.activeBrandDetailFlow.value == null &&
+                                    ((isTv && tvSection == TvLampaSection.CINEMA) || (!isTv && desktopTab == DesktopTab.CINEMA))
+                                if (inCinema) {
+                                    vm.toggleCinemaFiltersPanel()
+                                } else {
+                                    vm.closeAllOverlays()
+                                    desktopTab = DesktopTab.CINEMA
+                                    tvSection = TvLampaSection.CINEMA
+                                }
+                                true
+                            }
+                            ev.key == Key.F11 -> {
+                                val isTv = vm.settingsFlow.value.tvUiMode == TvUiMode.TV
+                                val inCinema = vm.personDetailFlow.value == null &&
+                                    vm.activeBrandDetailFlow.value == null &&
+                                    ((isTv && tvSection == TvLampaSection.CINEMA) || (!isTv && desktopTab == DesktopTab.CINEMA))
+                                if (inCinema) {
+                                    vm.cycleCinemaSortMode()
+                                } else {
+                                    vm.closeAllOverlays()
+                                    desktopTab = DesktopTab.DOWNLOADS
+                                    tvSection = TvLampaSection.DOWNLOADS
+                                }
+                                true
+                            }
                             ev.key == Key.F12 -> {
-                                vm.closeAllOverlays()
-                                desktopTab = DesktopTab.SEARCH
-                                tvSection = TvLampaSection.SEARCH
-                                searchTrigger++
+                                val isTv = vm.settingsFlow.value.tvUiMode == TvUiMode.TV
+                                val inCinema = vm.personDetailFlow.value == null &&
+                                    vm.activeBrandDetailFlow.value == null &&
+                                    ((isTv && tvSection == TvLampaSection.CINEMA) || (!isTv && desktopTab == DesktopTab.CINEMA))
+                                if (inCinema) {
+                                    cinemaSearchTrigger++
+                                } else {
+                                    vm.closeAllOverlays()
+                                    desktopTab = DesktopTab.SEARCH
+                                    tvSection = TvLampaSection.SEARCH
+                                    searchTrigger++
+                                }
                                 true
                             }
                             else -> false
@@ -211,6 +265,7 @@ fun main() {
                         tvSection = tvSection,
                         onSelectTvSection = { tvSection = it },
                         searchFocusTrigger = searchTrigger,
+                        cinemaSearchFocusTrigger = cinemaSearchTrigger,
                         onBumpSearchFocus = { searchTrigger++ },
                     )
                 }
@@ -228,6 +283,7 @@ private fun DesktopSmotrimRoot(
     tvSection: TvLampaSection,
     onSelectTvSection: (TvLampaSection) -> Unit,
     searchFocusTrigger: Int,
+    cinemaSearchFocusTrigger: Int,
     onBumpSearchFocus: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -237,6 +293,7 @@ private fun DesktopSmotrimRoot(
     val homeState by vm.homeState.collectAsState()
     val searchState by vm.searchState.collectAsState()
     val catalogState by vm.catalogState.collectAsState()
+    val cinemaState by vm.cinemaState.collectAsState()
     val tvState by vm.tvState.collectAsState()
     val activeBrandDetail by vm.activeBrandDetailFlow.collectAsState()
     val activePersonDetail by vm.personDetailFlow.collectAsState()
@@ -380,8 +437,20 @@ private fun DesktopSmotrimRoot(
                                     onOpenBrand = { vm.openBrandDetail(it.brandId, it) },
                                     onToggleFavoriteBrand = vm::toggleFavoriteBrand,
                                     onOpenCategoryInCatalog = { cat ->
-                                        vm.loadCatalogCategory(cat)
-                                        if (useTvInterface) onSelectTvSection(TvLampaSection.CATALOG) else onSelectDesktopTab(DesktopTab.CATALOG)
+                                        val goToCinema: (CinemaFormatTab) -> Unit = { cTab ->
+                                            vm.selectCinemaTab(cTab)
+                                            if (useTvInterface) onSelectTvSection(TvLampaSection.CINEMA) else onSelectDesktopTab(DesktopTab.CINEMA)
+                                        }
+                                        when (cat) {
+                                            SmotrimBrandCategory.FILMS -> goToCinema(CinemaFormatTab.MOVIES)
+                                            SmotrimBrandCategory.SERIES -> goToCinema(CinemaFormatTab.SERIES)
+                                            SmotrimBrandCategory.SPECTACLES -> goToCinema(CinemaFormatTab.SPECTACLES)
+                                            SmotrimBrandCategory.CARTOONS -> goToCinema(CinemaFormatTab.CARTOONS)
+                                            else -> {
+                                                vm.loadCatalogCategory(cat)
+                                                if (useTvInterface) onSelectTvSection(TvLampaSection.CATALOG) else onSelectDesktopTab(DesktopTab.CATALOG)
+                                            }
+                                        }
                                     },
                                     onResumeHistory = vm::resumeFromWatchHistory,
                                 )
@@ -448,6 +517,35 @@ private fun DesktopSmotrimRoot(
                                         vm.submitGlobalSearch(queryTitle)
                                     },
                                     onToggleFavoriteChannel = vm::toggleFavoriteChannel,
+                                )
+                                "CINEMA" -> CinemaHallScreen(
+                                    state = cinemaState,
+                                    favoriteKeys = favoriteKeys,
+                                    imageLoader = vm.imageLoader,
+                                    inlineSearchFocusTrigger = cinemaSearchFocusTrigger,
+                                    onSelectTab = { vm.selectCinemaTab(it) },
+                                    onOpenCuratedShelf = vm::openCinemaShelf,
+                                    onSelectFacetOption = vm::selectCinemaFacetOption,
+                                    onSelectEraPreset = vm::selectCinemaEraPreset,
+                                    onSelectRatingFilter = vm::selectCinemaRatingFilter,
+                                    onSelectEpisodesFormatFilter = vm::selectCinemaEpisodesFormatFilter,
+                                    onSelectStudioFilter = vm::selectCinemaStudioFilter,
+                                    onSetFreeOnly = vm::setCinemaFreeOnly,
+                                    onInlineQueryChange = vm::updateCinemaInlineQuery,
+                                    onSearchAcrossPlatform = { q ->
+                                        openSearch()
+                                        vm.submitGlobalSearch(q)
+                                    },
+                                    onSelectSortMode = vm::selectCinemaSortMode,
+                                    onCycleSortMode = vm::cycleCinemaSortMode,
+                                    onSelectViewMode = vm::selectCinemaViewMode,
+                                    onCycleViewMode = vm::cycleCinemaViewMode,
+                                    onToggleFiltersPanel = vm::toggleCinemaFiltersPanel,
+                                    onResetFilters = vm::resetCinemaFilters,
+                                    onRefreshCollections = { vm.loadCinemaCuratedShelves(forceReload = true) },
+                                    onLoadMore = vm::loadMoreCinemaBrands,
+                                    onOpenBrand = { vm.openBrandDetail(it.brandId, it) },
+                                    onToggleFavoriteBrand = vm::toggleFavoriteBrand,
                                 )
                                 "CATALOG" -> CatalogRubricsScreen(
                                     state = catalogState,
