@@ -38,9 +38,9 @@
     <td align="center"><img src="img/03_live_epg.png" width="230" alt="Эфир и 12-дневный архив"/><br/><sub><b>Эфир, 12-дневный архив и скачивание</b></sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="img/04_catalog.png" width="230" alt="Каталог по рубрикам"/><br/><sub><b>Каталог (~7 930 проектов)</b></sub></td>
+    <td align="center"><img src="img/04_catalog.png" width="230" alt="Кинозал и подборки"/><br/><sub><b>Кинозал: подборки, фильмы и фильтры</b></sub></td>
     <td align="center"><img src="img/05_history.png" width="230" alt="Журнал История"/><br/><sub><b>Журнал «История» по периодам</b></sub></td>
-    <td align="center"><img src="img/06_settings.png" width="230" alt="Настройки и фильтр регионов"/><br/><sub><b>Фильтр регионов ГТРК и носитель</b></sub></td>
+    <td align="center"><img src="img/06_settings.png" width="230" alt="Настройки и автообновление"/><br/><sub><b>Автообновление (GitHub + HF) и настройки</b></sub></td>
   </tr>
 </table>
 

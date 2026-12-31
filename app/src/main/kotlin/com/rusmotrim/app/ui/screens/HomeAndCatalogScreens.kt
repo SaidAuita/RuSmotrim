@@ -309,15 +309,13 @@ fun HomeShowcaseScreen(
                                     },
                                 ),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(shelf.title, fontWeight = FontWeight.Bold, fontSize = 16.5.sp)
-                                if (canExpand) {
-                                    Text("›", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = SmotrimCyan)
-                                }
-                            }
+                            Text(
+                                text = shelf.title,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             if (shelf.subtitle.isNotBlank()) {
                                 Text(shelf.subtitle, color = Color(0xFF8EA0BC), fontSize = 11.5.sp)
                             }
@@ -366,7 +364,7 @@ fun HomeShowcaseScreen(
                                     onClick = { onOpenCategoryInCatalog(shelf.category) },
                                     modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
                                 ) {
-                                    Text("Все ›", color = SmotrimCyan)
+                                    Text("Все ›", color = SmotrimCyan, maxLines = 1, softWrap = false)
                                 }
                             }
                         }

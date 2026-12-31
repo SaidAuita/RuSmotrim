@@ -154,7 +154,7 @@ fun GlobalSearchScreen(
             item(key = "search_input_bar") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompactPhone) 6.dp else 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (onNavigateBack != null) {
@@ -166,28 +166,39 @@ fun GlobalSearchScreen(
                             color = SmotrimSurfaceDark,
                             border = BorderStroke(1.dp, SmotrimCyan),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Назад",
-                                    tint = SmotrimCyan,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = if (!isCompactPhone && !returnBackLabel.isNullOrBlank()) {
-                                        returnBackLabel
-                                    } else {
-                                        "Назад"
-                                    },
-                                    color = SmotrimCyan,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                )
+                            if (isCompactPhone) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 13.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Назад",
+                                        tint = SmotrimCyan,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Назад",
+                                        tint = SmotrimCyan,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = if (!returnBackLabel.isNullOrBlank()) returnBackLabel else "Назад",
+                                        color = SmotrimCyan,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                         }
                     }
@@ -195,11 +206,16 @@ fun GlobalSearchScreen(
                         value = state.query,
                         onValueChange = onQueryChange,
                         onSubmit = { onSubmitSearch(null) },
-                        placeholder = "Фильмы, сериалы, передачи, выпуски, персоны, подкасты…",
+                        placeholder = if (isCompactPhone) {
+                            "Фильмы, сериалы, передачи, персоны…"
+                        } else {
+                            "Фильмы, сериалы, передачи, выпуски, персоны, подкасты…"
+                        },
                         focusRequester = searchFocusRequester,
+                        showInlineClear = !isTv,
                         modifier = Modifier.weight(1f),
                     )
-                    if (state.query.isNotEmpty()) {
+                    if (isTv && state.query.isNotEmpty()) {
                         IconButton(
                             onClick = { onQueryChange("") },
                             modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
@@ -209,12 +225,17 @@ fun GlobalSearchScreen(
                     }
                     Button(
                         onClick = { onSubmitSearch(null) },
+                        contentPadding = if (isCompactPhone) {
+                            PaddingValues(horizontal = 12.dp, vertical = 13.dp)
+                        } else {
+                            PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                        },
                         modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp)),
                     ) {
-                        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Search, contentDescription = "Найти", modifier = Modifier.size(18.dp))
                         if (!isCompactPhone) {
                             Spacer(Modifier.width(6.dp))
-                            Text("Найти")
+                            Text("Найти", maxLines = 1, softWrap = false)
                         }
                     }
                 }

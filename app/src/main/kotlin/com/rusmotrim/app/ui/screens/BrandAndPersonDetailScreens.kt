@@ -365,11 +365,12 @@ fun BrandDetailOverlayScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(
                                     modifier = Modifier
+                                        .weight(1f)
                                         .clip(RoundedCornerShape(10.dp))
                                         .tvFocusHighlight(RoundedCornerShape(10.dp))
                                         .clickable { isPersonsExpanded = !isPersonsExpanded }
@@ -378,15 +379,15 @@ fun BrandDetailOverlayScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = "Участники, ведущие и актёры (${persons.size})",
+                                        text = if (isCompactPhone) {
+                                            "Участники и актёры (${persons.size})"
+                                        } else {
+                                            "Участники, ведущие и актёры (${persons.size})"
+                                        },
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 15.5.sp,
-                                    )
-                                    Text(
-                                        text = if (isPersonsExpanded) "▴" else "›",
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 17.sp,
-                                        color = SmotrimCyan,
+                                        fontSize = if (isCompactPhone) 15.sp else 15.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 Row(
@@ -427,15 +428,27 @@ fun BrandDetailOverlayScreen(
                                             )
                                         }
                                     }
-                                    if (persons.size > 5) {
-                                        TextButton(
-                                            onClick = { isPersonsExpanded = !isPersonsExpanded },
-                                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                    if (persons.size > 3) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                                .clickable { isPersonsExpanded = !isPersonsExpanded },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = SmotrimSurfaceDark,
+                                            border = BorderStroke(1.dp, Color(0xFF2A3954)),
                                         ) {
                                             Text(
-                                                text = if (isPersonsExpanded) "Свернуть" else "Все (${persons.size}) ›",
+                                                text = when {
+                                                    isPersonsExpanded -> "Свернуть"
+                                                    isCompactPhone -> "Все ›"
+                                                    else -> "Все (${persons.size}) ›"
+                                                },
                                                 color = SmotrimCyan,
                                                 fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                             )
                                         }
                                     }
@@ -556,11 +569,12 @@ fun BrandDetailOverlayScreen(
                             Spacer(Modifier.height(4.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(
                                     modifier = Modifier
+                                        .weight(1f)
                                         .clip(RoundedCornerShape(10.dp))
                                         .tvFocusHighlight(RoundedCornerShape(10.dp))
                                         .clickable { isSimilarExpanded = !isSimilarExpanded }
@@ -569,15 +583,15 @@ fun BrandDetailOverlayScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = "Похожие проекты на «Смотрим» (${similar.size})",
+                                        text = if (isCompactPhone) {
+                                            "Похожие проекты (${similar.size})"
+                                        } else {
+                                            "Похожие проекты на «Смотрим» (${similar.size})"
+                                        },
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp,
-                                    )
-                                    Text(
-                                        text = if (isSimilarExpanded) "▴" else "›",
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 18.sp,
-                                        color = SmotrimCyan,
+                                        fontSize = if (isCompactPhone) 15.sp else 16.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
 
@@ -628,10 +642,16 @@ fun BrandDetailOverlayScreen(
                                         border = BorderStroke(1.dp, Color(0xFF2A3954)),
                                     ) {
                                         Text(
-                                            text = if (isSimilarExpanded) "Свернуть" else "Раскрыть (${similar.size}) ›",
+                                            text = when {
+                                                isSimilarExpanded -> "Свернуть"
+                                                isCompactPhone -> "Все ›"
+                                                else -> "Раскрыть (${similar.size}) ›"
+                                            },
                                             color = SmotrimCyan,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                         )
                                     }

@@ -623,23 +623,14 @@ private fun CinemaCuratedShelfSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = shelf.title,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.5.sp,
-                            color = Color.White,
-                        )
-                        Text(
-                            text = "›",
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 19.sp,
-                            color = SmotrimCyan,
-                        )
-                    }
+                    Text(
+                        text = shelf.title,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     if (shelf.subtitle.isNotBlank()) {
                         Text(
                             text = shelf.subtitle,
@@ -703,6 +694,8 @@ private fun CinemaCuratedShelfSection(
                         color = SmotrimCyan,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                 }
@@ -753,60 +746,125 @@ private fun CinemaCompactTopBar(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val openedShelf = state.openedCuratedShelf
         if (openedShelf != null) {
-            // Dedicated Expanded Curated Shelf Header: [← Подборки] + Title + Right Controls
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .tvFocusHighlight(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onCloseOpenedShelf),
-                    shape = RoundedCornerShape(10.dp),
-                    color = SmotrimSurfaceDark,
-                    border = BorderStroke(1.dp, SmotrimCyan),
-                ) {
+            if (isCompactPhone) {
+                // 2-row compact mobile header so the full curated shelf title is clearly readable
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = SmotrimCyan, modifier = Modifier.size(16.dp))
-                        Text("Подборки", color = SmotrimCyan, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                    }
-                }
+                        Surface(
+                            modifier = Modifier
+                                .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onCloseOpenedShelf),
+                            shape = RoundedCornerShape(10.dp),
+                            color = SmotrimSurfaceDark,
+                            border = BorderStroke(1.dp, SmotrimCyan),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = SmotrimCyan, modifier = Modifier.size(15.dp))
+                                Text("Подборки", color = SmotrimCyan, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                            }
+                        }
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = openedShelf.title,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (openedShelf.subtitle.isNotBlank() && !isCompactPhone) {
                         Text(
-                            text = openedShelf.subtitle,
+                            text = openedShelf.title,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp,
+                            lineHeight = 18.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (displayedCount > 0) "Показано: $displayedCount" else openedShelf.subtitle,
                             color = Color(0xFF8EA0BC),
                             fontSize = 11.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CinemaRightToolbarButtons(
+                            state = state,
+                            displayedCount = displayedCount,
+                            showSearchBar = showSearchBar,
+                            isCompactPhone = true,
+                            onToggleFiltersPanel = onToggleFiltersPanel,
+                            onOpenSortDialog = onOpenSortDialog,
+                            onCycleViewMode = onCycleViewMode,
+                            onToggleSearchBar = onToggleSearchBar,
+                            onRefreshCollections = onRefreshCollections,
                         )
                     }
                 }
+            } else {
+                // Dedicated Expanded Curated Shelf Header: [← Подборки] + Title + Right Controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onCloseOpenedShelf),
+                        shape = RoundedCornerShape(10.dp),
+                        color = SmotrimSurfaceDark,
+                        border = BorderStroke(1.dp, SmotrimCyan),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = SmotrimCyan, modifier = Modifier.size(16.dp))
+                            Text("Подборки", color = SmotrimCyan, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                        }
+                    }
 
-                CinemaRightToolbarButtons(
-                    state = state,
-                    displayedCount = displayedCount,
-                    showSearchBar = showSearchBar,
-                    isCompactPhone = isCompactPhone,
-                    onToggleFiltersPanel = onToggleFiltersPanel,
-                    onOpenSortDialog = onOpenSortDialog,
-                    onCycleViewMode = onCycleViewMode,
-                    onToggleSearchBar = onToggleSearchBar,
-                    onRefreshCollections = onRefreshCollections,
-                )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = openedShelf.title,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (openedShelf.subtitle.isNotBlank()) {
+                            Text(
+                                text = openedShelf.subtitle,
+                                color = Color(0xFF8EA0BC),
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    CinemaRightToolbarButtons(
+                        state = state,
+                        displayedCount = displayedCount,
+                        showSearchBar = showSearchBar,
+                        isCompactPhone = false,
+                        onToggleFiltersPanel = onToggleFiltersPanel,
+                        onOpenSortDialog = onOpenSortDialog,
+                        onCycleViewMode = onCycleViewMode,
+                        onToggleSearchBar = onToggleSearchBar,
+                        onRefreshCollections = onRefreshCollections,
+                    )
+                }
             }
         } else {
             // Single compact row: Format Tabs on left + Filter / Sort / View / Search controls on right

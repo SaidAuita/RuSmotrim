@@ -139,16 +139,18 @@ fun SmotrimAsyncImage(
             ),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = fallbackTitle.take(36),
-                color = Color(0xFF9EB1CE),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(8.dp),
-            )
+            if (fallbackTitle.isNotBlank()) {
+                Text(
+                    text = fallbackTitle.take(36),
+                    color = Color(0xFF9EB1CE),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(8.dp),
+                )
+            }
         }
     }
 }

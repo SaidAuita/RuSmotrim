@@ -284,12 +284,26 @@ fun LiveTvAndArchiveScreen(
                                     FilterChip(
                                         selected = state.subMode == ChannelContentSubMode.SCHEDULE,
                                         onClick = { onSelectSubMode(ChannelContentSubMode.SCHEDULE) },
-                                        label = { Text("Программа", fontSize = 11.5.sp) },
+                                        label = {
+                                            Text(
+                                                text = "12 дн.",
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        },
                                     )
                                     FilterChip(
                                         selected = state.subMode == ChannelContentSubMode.LATEST_RECORDINGS,
                                         onClick = { onSelectSubMode(ChannelContentSubMode.LATEST_RECORDINGS) },
-                                        label = { Text("Записи (${state.latestEpisodes.size})", fontSize = 11.5.sp) },
+                                        label = {
+                                            Text(
+                                                text = "Записи (${state.latestEpisodes.size})",
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        },
                                     )
                                 }
                             } else {
@@ -298,6 +312,8 @@ fun LiveTvAndArchiveScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
                                     color = SmotrimCyan,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -311,12 +327,16 @@ fun LiveTvAndArchiveScreen(
                                         scope.launch { listState.animateScrollToItem(0) }
                                     },
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                                        contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "К каналам", tint = SmotrimCyan, modifier = Modifier.size(15.dp))
-                                        Text("Каналы", fontSize = 10.5.sp, color = SmotrimCyan)
+                                        Icon(
+                                            Icons.Filled.KeyboardArrowUp,
+                                            contentDescription = "К каналам",
+                                            tint = SmotrimCyan,
+                                            modifier = Modifier.size(16.dp),
+                                        )
                                     }
                                 }
                             }
@@ -332,7 +352,14 @@ fun LiveTvAndArchiveScreen(
                                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
                                     Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                    Text("Эфир", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                    Text(
+                                        text = "Эфир",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                                 }
                             }
 
@@ -421,13 +448,13 @@ fun LiveTvAndArchiveScreen(
                                 FilterChip(
                                     selected = state.subMode == ChannelContentSubMode.SCHEDULE,
                                     onClick = { onSelectSubMode(ChannelContentSubMode.SCHEDULE) },
-                                    label = { Text("12 дн.", fontSize = 11.5.sp) },
+                                    label = { Text("12 дн.", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
                                     modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
                                 )
                                 FilterChip(
                                     selected = state.subMode == ChannelContentSubMode.LATEST_RECORDINGS,
                                     onClick = { onSelectSubMode(ChannelContentSubMode.LATEST_RECORDINGS) },
-                                    label = { Text("Записи (${state.latestEpisodes.size})", fontSize = 11.5.sp) },
+                                    label = { Text("Записи (${state.latestEpisodes.size})", fontSize = 11.5.sp, maxLines = 1, softWrap = false) },
                                     modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
                                 )
                             }
@@ -1009,9 +1036,20 @@ private fun EpgProgramSlotCard(
                             url = program.imageUrl,
                             imageLoader = imageLoader,
                             contentDescription = program.programName,
-                            fallbackTitle = program.startTimeHm,
+                            fallbackTitle = "",
                             modifier = Modifier.fillMaxSize(),
                         )
+                        if (program.imageUrl.isNullOrBlank()) {
+                            Icon(
+                                imageVector = if (isRadioChannel) Icons.Filled.Radio else Icons.Filled.LiveTv,
+                                contentDescription = null,
+                                tint = Color(0xFF334766),
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 4.dp, bottom = 3.dp),
+                            )
+                        }
                         Surface(
                             color = if (isLive) SmotrimLiveRed else Color(0xCC000000),
                             shape = RoundedCornerShape(4.dp),
@@ -1104,9 +1142,20 @@ private fun EpgProgramSlotCard(
                             url = program.imageUrl,
                             imageLoader = imageLoader,
                             contentDescription = program.programName,
-                            fallbackTitle = program.startTimeHm,
+                            fallbackTitle = "",
                             modifier = Modifier.fillMaxSize(),
                         )
+                        if (program.imageUrl.isNullOrBlank()) {
+                            Icon(
+                                imageVector = if (isRadioChannel) Icons.Filled.Radio else Icons.Filled.LiveTv,
+                                contentDescription = null,
+                                tint = Color(0xFF334766),
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 4.dp, bottom = 3.dp),
+                            )
+                        }
                         Surface(
                             color = if (isLive) SmotrimLiveRed else Color(0xCC000000),
                             shape = RoundedCornerShape(4.dp),
