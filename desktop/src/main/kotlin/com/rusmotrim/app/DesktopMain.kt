@@ -185,6 +185,8 @@ fun main() {
                                     true
                                 } else if (vm.popBrandDetail()) {
                                     true
+                                } else if (vm.closeOpenedCinemaShelf()) {
+                                    true
                                 } else {
                                     false
                                 }
@@ -525,6 +527,7 @@ private fun DesktopSmotrimRoot(
                                     inlineSearchFocusTrigger = cinemaSearchFocusTrigger,
                                     onSelectTab = { vm.selectCinemaTab(it) },
                                     onOpenCuratedShelf = vm::openCinemaShelf,
+                                    onCloseOpenedShelf = { vm.closeOpenedCinemaShelf() },
                                     onSelectFacetOption = vm::selectCinemaFacetOption,
                                     onSelectEraPreset = vm::selectCinemaEraPreset,
                                     onSelectRatingFilter = vm::selectCinemaRatingFilter,

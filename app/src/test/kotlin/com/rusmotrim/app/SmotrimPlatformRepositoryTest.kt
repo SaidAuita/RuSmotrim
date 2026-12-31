@@ -407,5 +407,20 @@ class SmotrimPlatformRepositoryTest {
             rawBrands = page.brands,
         )
         assertEquals(listOf("Морозко"), stateGorky.displayedBrands().map { it.title })
+
+        // Verify Documentaries tab does NOT falsely count its own base genre (/movie/documentaries) as an active filter
+        val docFacet = com.rusmotrim.app.data.model.CinemaFacetGroup(
+            key = "genres",
+            placeholder = "Все жанры",
+            options = listOf(
+                com.rusmotrim.app.data.model.CinemaFacetOption("Все жанры", "/movie", false),
+                com.rusmotrim.app.data.model.CinemaFacetOption("Документальные", "/movie/documentaries", true),
+            ),
+        )
+        val docState = com.rusmotrim.app.ui.CinemaUiState(
+            selectedTab = com.rusmotrim.app.data.model.CinemaFormatTab.DOCUMENTARIES,
+            facets = listOf(docFacet),
+        )
+        assertEquals(0, docState.activeFiltersCount)
     }
 }

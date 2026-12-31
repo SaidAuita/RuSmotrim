@@ -610,6 +610,7 @@ private fun RuSmotrimAdaptiveRoot(
                                     inlineSearchFocusTrigger = cinemaSearchFocusTrigger,
                                     onSelectTab = { vm.selectCinemaTab(it) },
                                     onOpenCuratedShelf = vm::openCinemaShelf,
+                                    onCloseOpenedShelf = { vm.closeOpenedCinemaShelf() },
                                     onSelectFacetOption = vm::selectCinemaFacetOption,
                                     onSelectEraPreset = vm::selectCinemaEraPreset,
                                     onSelectRatingFilter = vm::selectCinemaRatingFilter,

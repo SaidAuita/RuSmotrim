@@ -1,5 +1,6 @@
 package com.rusmotrim.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -7,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,14 +25,21 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GridView
@@ -51,9 +61,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +91,7 @@ import com.rusmotrim.app.data.model.SmotrimBrandCard
 import com.rusmotrim.app.ui.CinemaUiState
 import com.rusmotrim.app.ui.components.SmotrimAsyncImage
 import com.rusmotrim.app.ui.components.SmotrimBrandCardView
+import com.rusmotrim.app.ui.theme.LocalIsDesktopApp
 import com.rusmotrim.app.ui.theme.LocalIsTvInterface
 import com.rusmotrim.app.ui.theme.SmotrimArchiveGreen
 import com.rusmotrim.app.ui.theme.SmotrimCardBorder
@@ -92,15 +105,24 @@ import com.rusmotrim.app.ui.theme.TvSafeSearchField
 import com.rusmotrim.app.ui.theme.tvFocusHighlight
 import com.rusmotrim.app.ui.theme.tvNoSelfFocus
 import com.rusmotrim.app.ui.theme.tvRowContainerHighlight
+import kotlinx.coroutines.launch
 
 private val STUDIO_QUICK_TAGS = listOf(
+    "" to "Все киностудии",
     "Мосфильм" to "Мосфильм",
-    "Горького" to "Киностудия им. Горького",
+    "Горького" to "Киностудия им. М. Горького",
     "Ленфильм" to "Ленфильм",
     "Союзмультфильм" to "Союзмультфильм",
-    "Одесская" to "Одесская к/ст",
+    "Одесская" to "Одесская киностудия",
     "Беларусьфильм" to "Беларусьфильм",
 )
+
+private enum class CinemaQuickPickerKind {
+    ERA_AND_YEAR,
+    RATING_KP,
+    EPISODES_FORMAT,
+    STUDIO,
+}
 
 @Composable
 fun CinemaHallScreen(
@@ -110,6 +132,7 @@ fun CinemaHallScreen(
     inlineSearchFocusTrigger: Int = 0,
     onSelectTab: (CinemaFormatTab) -> Unit,
     onOpenCuratedShelf: (CinemaCuratedShelf) -> Unit,
+    onCloseOpenedShelf: () -> Unit = { onSelectTab(CinemaFormatTab.COLLECTIONS) },
     onSelectFacetOption: (String, CinemaFacetOption) -> Unit,
     onSelectEraPreset: (CinemaEraPreset) -> Unit,
     onSelectRatingFilter: (CinemaRatingFilter) -> Unit,
@@ -129,7 +152,12 @@ fun CinemaHallScreen(
     onOpenBrand: (SmotrimBrandCard) -> Unit,
     onToggleFavoriteBrand: (SmotrimBrandCard) -> Unit,
 ) {
+    BackHandler(enabled = state.openedCuratedShelf != null) {
+        onCloseOpenedShelf()
+    }
+
     val isTv = LocalIsTvInterface.current
+    val isDesktop = LocalIsDesktopApp.current
     val displayedBrands = remember(
         state.rawBrands,
         state.freeOnly,
@@ -141,13 +169,18 @@ fun CinemaHallScreen(
         state.spectacleCountryFilter,
         state.inlineQuery,
         state.sortMode,
+        state.activeFilterUrl,
+        state.selectedTab,
     ) {
         state.displayedBrands()
     }
 
     var activeFacetDialogGroup by remember { mutableStateOf<CinemaFacetGroup?>(null) }
+    var activeQuickPicker by remember { mutableStateOf<CinemaQuickPickerKind?>(null) }
     var showSortPickerDialog by remember { mutableStateOf(false) }
-    var showSearchBar by remember(state.selectedTab) { mutableStateOf(state.inlineQuery.isNotBlank()) }
+    var showSearchBar by remember(state.selectedTab, state.openedCuratedShelf?.id) {
+        mutableStateOf(state.inlineQuery.isNotBlank())
+    }
     val searchFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(inlineSearchFocusTrigger) {
@@ -170,7 +203,7 @@ fun CinemaHallScreen(
         val shelfCardWidth = when {
             isCompactPhone -> 210.dp
             isShortTvViewport -> 214.dp
-            else -> 248.dp
+            else -> 246.dp
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
@@ -189,14 +222,14 @@ fun CinemaHallScreen(
                             verticalArrangement = Arrangement.spacedBy(if (isShortTvViewport) 12.dp else 16.dp),
                         ) {
                             item(key = "cinema_header_collections") {
-                                CinemaTopNavigationHeader(
+                                CinemaCompactTopBar(
                                     state = state,
                                     displayedCount = 0,
                                     showSearchBar = showSearchBar,
                                     searchFocusRequester = searchFocusRequester,
                                     isCompactPhone = isCompactPhone,
                                     onSelectTab = onSelectTab,
-                                    onSelectEraPreset = onSelectEraPreset,
+                                    onCloseOpenedShelf = onCloseOpenedShelf,
                                     onToggleFiltersPanel = onToggleFiltersPanel,
                                     onOpenSortDialog = { showSortPickerDialog = true },
                                     onCycleViewMode = onCycleViewMode,
@@ -230,41 +263,16 @@ fun CinemaHallScreen(
                                 }
                             } else {
                                 items(state.curatedShelves, key = { it.id }) { shelf ->
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(shelf.title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                                if (shelf.subtitle.isNotBlank()) {
-                                                    Text(shelf.subtitle, color = Color(0xFF8EA0BC), fontSize = 11.5.sp)
-                                                }
-                                            }
-                                            TextButton(
-                                                onClick = { onOpenCuratedShelf(shelf) },
-                                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                                            ) {
-                                                Text("Все и фильтры ›", color = SmotrimCyan)
-                                            }
-                                        }
-                                        LazyRow(
-                                            modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            items(shelf.brands, key = { "${shelf.id}_${it.brandId}" }) { brand ->
-                                                SmotrimBrandCardView(
-                                                    brand = brand,
-                                                    imageLoader = imageLoader,
-                                                    isFavorite = "brand:${brand.brandId}" in favoriteKeys,
-                                                    onClick = { onOpenBrand(brand) },
-                                                    onLongClick = { onToggleFavoriteBrand(brand) },
-                                                    modifier = Modifier.width(shelfCardWidth),
-                                                )
-                                            }
-                                        }
-                                    }
+                                    CinemaCuratedShelfSection(
+                                        shelf = shelf,
+                                        favoriteKeys = favoriteKeys,
+                                        imageLoader = imageLoader,
+                                        cardWidth = shelfCardWidth,
+                                        showDesktopScrollArrows = isDesktop && !isTv,
+                                        onExpandShelf = { onOpenCuratedShelf(shelf) },
+                                        onOpenBrand = onOpenBrand,
+                                        onToggleFavoriteBrand = onToggleFavoriteBrand,
+                                    )
                                 }
                             }
                         }
@@ -283,14 +291,14 @@ fun CinemaHallScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             item(key = "cinema_header_list") {
-                                CinemaTopNavigationHeader(
+                                CinemaCompactTopBar(
                                     state = state,
                                     displayedCount = displayedBrands.size,
                                     showSearchBar = showSearchBar,
                                     searchFocusRequester = searchFocusRequester,
                                     isCompactPhone = isCompactPhone,
                                     onSelectTab = onSelectTab,
-                                    onSelectEraPreset = onSelectEraPreset,
+                                    onCloseOpenedShelf = onCloseOpenedShelf,
                                     onToggleFiltersPanel = onToggleFiltersPanel,
                                     onOpenSortDialog = { showSortPickerDialog = true },
                                     onCycleViewMode = onCycleViewMode,
@@ -304,15 +312,14 @@ fun CinemaHallScreen(
 
                             if (state.isFiltersExpanded) {
                                 item(key = "cinema_filters_panel_list") {
-                                    CinemaMultiFacetFilterPanel(
+                                    CinemaCompactWrappedFilterPanel(
                                         state = state,
-                                        onSelectEraPreset = onSelectEraPreset,
-                                        onSelectRatingFilter = onSelectRatingFilter,
-                                        onSelectEpisodesFormatFilter = onSelectEpisodesFormatFilter,
-                                        onSelectStudioFilter = onSelectStudioFilter,
-                                        onSetFreeOnly = onSetFreeOnly,
-                                        onSelectFacetOption = onSelectFacetOption,
+                                        onOpenEraAndYearPicker = { activeQuickPicker = CinemaQuickPickerKind.ERA_AND_YEAR },
+                                        onOpenRatingPicker = { activeQuickPicker = CinemaQuickPickerKind.RATING_KP },
+                                        onOpenEpisodesFormatPicker = { activeQuickPicker = CinemaQuickPickerKind.EPISODES_FORMAT },
+                                        onOpenStudioPicker = { activeQuickPicker = CinemaQuickPickerKind.STUDIO },
                                         onOpenFacetPickerDialog = { activeFacetDialogGroup = it },
+                                        onSetFreeOnly = onSetFreeOnly,
                                         onResetFilters = onResetFilters,
                                     )
                                 }
@@ -384,14 +391,14 @@ fun CinemaHallScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             item(key = "cinema_header_grid", span = { GridItemSpan(maxLineSpan) }) {
-                                CinemaTopNavigationHeader(
+                                CinemaCompactTopBar(
                                     state = state,
                                     displayedCount = displayedBrands.size,
                                     showSearchBar = showSearchBar,
                                     searchFocusRequester = searchFocusRequester,
                                     isCompactPhone = isCompactPhone,
                                     onSelectTab = onSelectTab,
-                                    onSelectEraPreset = onSelectEraPreset,
+                                    onCloseOpenedShelf = onCloseOpenedShelf,
                                     onToggleFiltersPanel = onToggleFiltersPanel,
                                     onOpenSortDialog = { showSortPickerDialog = true },
                                     onCycleViewMode = onCycleViewMode,
@@ -405,15 +412,14 @@ fun CinemaHallScreen(
 
                             if (state.isFiltersExpanded) {
                                 item(key = "cinema_filters_panel_grid", span = { GridItemSpan(maxLineSpan) }) {
-                                    CinemaMultiFacetFilterPanel(
+                                    CinemaCompactWrappedFilterPanel(
                                         state = state,
-                                        onSelectEraPreset = onSelectEraPreset,
-                                        onSelectRatingFilter = onSelectRatingFilter,
-                                        onSelectEpisodesFormatFilter = onSelectEpisodesFormatFilter,
-                                        onSelectStudioFilter = onSelectStudioFilter,
-                                        onSetFreeOnly = onSetFreeOnly,
-                                        onSelectFacetOption = onSelectFacetOption,
+                                        onOpenEraAndYearPicker = { activeQuickPicker = CinemaQuickPickerKind.ERA_AND_YEAR },
+                                        onOpenRatingPicker = { activeQuickPicker = CinemaQuickPickerKind.RATING_KP },
+                                        onOpenEpisodesFormatPicker = { activeQuickPicker = CinemaQuickPickerKind.EPISODES_FORMAT },
+                                        onOpenStudioPicker = { activeQuickPicker = CinemaQuickPickerKind.STUDIO },
                                         onOpenFacetPickerDialog = { activeFacetDialogGroup = it },
+                                        onSetFreeOnly = onSetFreeOnly,
                                         onResetFilters = onResetFilters,
                                     )
                                 }
@@ -471,7 +477,7 @@ fun CinemaHallScreen(
                 }
             }
 
-            // Bottom Dune HD / TV Remote Colored Buttons Legend Bar (interactive on mouse/touch + driven by physical A/B/C/D keys)
+            // Bottom Dune HD / TV Remote Colored Buttons Legend Bar
             if (!isCompactPhone) {
                 CinemaColorRemoteFooterBar(
                     state = state,
@@ -487,10 +493,13 @@ fun CinemaHallScreen(
         }
     }
 
-    // Full Facet Picker Dialog (for 34 genres / 159 sub-genres / 60 countries / 115 exact years)
+    // 1. Multi-Column Facet Grid Picker Dialog (Жанры • Поджанры • Страна • Формат)
     activeFacetDialogGroup?.let { group ->
-        CinemaFacetOptionPickerDialog(
+        CinemaFacetOptionGridDialog(
             group = group,
+            isSpectaclesTab = state.selectedTab == CinemaFormatTab.SPECTACLES,
+            spectacleGenre = state.spectacleGenreFilter,
+            spectacleCountry = state.spectacleCountryFilter,
             onSelect = { opt ->
                 activeFacetDialogGroup = null
                 onSelectFacetOption(group.key, opt)
@@ -499,58 +508,239 @@ fun CinemaHallScreen(
         )
     }
 
-    // Sort Mode Picker Dialog
-    if (showSortPickerDialog) {
-        AlertDialog(
-            onDismissRequest = { showSortPickerDialog = false },
-            title = { Text("Сортировка в Кинозале", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CinemaSortMode.entries.forEach { mode ->
-                        val selected = state.sortMode == mode
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    showSortPickerDialog = false
-                                    onSelectSortMode(mode)
-                                },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) Color(0xFF0E3C5C) else SmotrimSurfaceVariant,
-                            border = BorderStroke(1.dp, if (selected) SmotrimCyan else SmotrimCardBorder),
-                        ) {
-                            Text(
-                                text = mode.labelRu,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) Color.White else Color(0xFFD5E1F2),
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            )
+    // 2. Quick Pickers (Эпоха и точный год • Рейтинг КП • Серийность • Киностудия)
+    activeQuickPicker?.let { kind ->
+        when (kind) {
+            CinemaQuickPickerKind.ERA_AND_YEAR -> {
+                val yearFacet = state.facets.firstOrNull { it.key == "year" }
+                CinemaEraAndYearGridDialog(
+                    currentEra = state.eraPreset,
+                    yearGroup = yearFacet,
+                    onSelectEra = { era ->
+                        activeQuickPicker = null
+                        onSelectEraPreset(era)
+                    },
+                    onSelectExactYear = { yearOpt ->
+                        activeQuickPicker = null
+                        onSelectFacetOption("year", yearOpt)
+                    },
+                    onDismiss = { activeQuickPicker = null },
+                )
+            }
+            CinemaQuickPickerKind.RATING_KP -> {
+                CinemaSimpleOptionDialog(
+                    title = "Рейтинг Кинопоиска / IMDb",
+                    options = CinemaRatingFilter.entries.map { it.labelRu to (state.ratingFilter == it) },
+                    onSelectIndex = { idx ->
+                        activeQuickPicker = null
+                        onSelectRatingFilter(CinemaRatingFilter.entries[idx])
+                    },
+                    onDismiss = { activeQuickPicker = null },
+                )
+            }
+            CinemaQuickPickerKind.EPISODES_FORMAT -> {
+                CinemaSimpleOptionDialog(
+                    title = "Хронометраж и серийность",
+                    options = CinemaEpisodesFormatFilter.entries.map { it.labelRu to (state.episodesFormatFilter == it) },
+                    onSelectIndex = { idx ->
+                        activeQuickPicker = null
+                        onSelectEpisodesFormatFilter(CinemaEpisodesFormatFilter.entries[idx])
+                    },
+                    onDismiss = { activeQuickPicker = null },
+                )
+            }
+            CinemaQuickPickerKind.STUDIO -> {
+                CinemaSimpleOptionDialog(
+                    title = "Киностудия",
+                    options = STUDIO_QUICK_TAGS.map { (tag, label) ->
+                        label to (if (tag.isEmpty()) state.studioQueryFilter.isBlank() else state.studioQueryFilter.equals(tag, true))
+                    },
+                    onSelectIndex = { idx ->
+                        activeQuickPicker = null
+                        val chosenTag = STUDIO_QUICK_TAGS[idx].first
+                        if (chosenTag.isEmpty()) {
+                            if (state.studioQueryFilter.isNotBlank()) onSelectStudioFilter(state.studioQueryFilter)
+                        } else {
+                            onSelectStudioFilter(chosenTag)
                         }
-                    }
-                }
+                    },
+                    onDismiss = { activeQuickPicker = null },
+                )
+            }
+        }
+    }
+
+    // 3. Sort Mode Picker Dialog
+    if (showSortPickerDialog) {
+        CinemaSimpleOptionDialog(
+            title = "Сортировка в Кинозале",
+            options = CinemaSortMode.entries.map { it.labelRu to (state.sortMode == it) },
+            onSelectIndex = { idx ->
+                showSortPickerDialog = false
+                onSelectSortMode(CinemaSortMode.entries[idx])
             },
-            confirmButton = {
-                TextButton(
-                    onClick = { showSortPickerDialog = false },
-                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp)),
-                ) {
-                    Text("Закрыть")
-                }
-            },
+            onDismiss = { showSortPickerDialog = false },
         )
     }
 }
 
+/**
+ * Curated shelf section in «Подборки»:
+ * - Clickable title & subtitle (`Золотой фонд советского кино ›`) opens the full multi-column grid of that collection!
+ * - Desktop `‹` / `›` buttons scroll the horizontal shelf smoothly by mouse click!
+ */
 @Composable
-private fun CinemaTopNavigationHeader(
+private fun CinemaCuratedShelfSection(
+    shelf: CinemaCuratedShelf,
+    favoriteKeys: Set<String>,
+    imageLoader: ImageLoader,
+    cardWidth: androidx.compose.ui.unit.Dp,
+    showDesktopScrollArrows: Boolean,
+    onExpandShelf: () -> Unit,
+    onOpenBrand: (SmotrimBrandCard) -> Unit,
+    onToggleFavoriteBrand: (SmotrimBrandCard) -> Unit,
+) {
+    val rowState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val canScrollLeft by remember { derivedStateOf { rowState.firstVisibleItemIndex > 0 || rowState.firstVisibleItemScrollOffset > 0 } }
+    val canScrollRight by remember { derivedStateOf { rowState.canScrollForward } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Entire title + subtitle block is clickable to expand the curated shelf!
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .tvFocusHighlight(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onExpandShelf)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = shelf.title,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.5.sp,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = "›",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 19.sp,
+                            color = SmotrimCyan,
+                        )
+                    }
+                    if (shelf.subtitle.isNotBlank()) {
+                        Text(
+                            text = shelf.subtitle,
+                            color = Color(0xFF93A6C4),
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (showDesktopScrollArrows) {
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                val target = (rowState.firstVisibleItemIndex - 3).coerceAtLeast(0)
+                                rowState.animateScrollToItem(target)
+                            }
+                        },
+                        enabled = canScrollLeft,
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "Листать влево",
+                            tint = if (canScrollLeft) SmotrimCyan else Color(0xFF44536B),
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                val target = (rowState.firstVisibleItemIndex + 3).coerceAtMost((shelf.brands.size - 1).coerceAtLeast(0))
+                                rowState.animateScrollToItem(target)
+                            }
+                        },
+                        enabled = canScrollRight,
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Листать вправо",
+                            tint = if (canScrollRight) SmotrimCyan else Color(0xFF44536B),
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier
+                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onExpandShelf),
+                    shape = RoundedCornerShape(10.dp),
+                    color = SmotrimSurfaceDark,
+                    border = BorderStroke(1.dp, SmotrimCardBorder),
+                ) {
+                    Text(
+                        text = "Раскрыть ›",
+                        color = SmotrimCyan,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+
+        LazyRow(
+            state = rowState,
+            modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(shelf.brands, key = { "${shelf.id}_${it.brandId}" }) { brand ->
+                SmotrimBrandCardView(
+                    brand = brand,
+                    imageLoader = imageLoader,
+                    isFavorite = "brand:${brand.brandId}" in favoriteKeys,
+                    onClick = { onOpenBrand(brand) },
+                    onLongClick = { onToggleFavoriteBrand(brand) },
+                    modifier = Modifier.width(cardWidth),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Compact 1-line top bar for «Кинозал» (replaces the old 3-tier tall header so posters get maximum screen height).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CinemaCompactTopBar(
     state: CinemaUiState,
     displayedCount: Int,
     showSearchBar: Boolean,
     searchFocusRequester: FocusRequester,
     isCompactPhone: Boolean,
     onSelectTab: (CinemaFormatTab) -> Unit,
-    onSelectEraPreset: (CinemaEraPreset) -> Unit,
+    onCloseOpenedShelf: () -> Unit,
     onToggleFiltersPanel: () -> Unit,
     onOpenSortDialog: () -> Unit,
     onCycleViewMode: () -> Unit,
@@ -561,138 +751,118 @@ private fun CinemaTopNavigationHeader(
     onRefreshCollections: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Row 1: Format Tabs (Подборки • Фильмы • Сериалы • Спектакли • Документальное • Мультфильмы) + Action Controls
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LazyRow(
-                modifier = Modifier.weight(1f).tvNoSelfFocus(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        val openedShelf = state.openedCuratedShelf
+        if (openedShelf != null) {
+            // Dedicated Expanded Curated Shelf Header: [← Подборки] + Title + Right Controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                items(CinemaFormatTab.entries, key = { it.name }) { tab ->
-                    FilterChip(
-                        selected = state.selectedTab == tab,
-                        onClick = { onSelectTab(tab) },
-                        label = {
-                            Text(
-                                text = tab.titleRu,
-                                fontWeight = if (state.selectedTab == tab) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 13.sp,
-                            )
-                        },
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    )
-                }
-            }
-
-            if (state.selectedTab == CinemaFormatTab.COLLECTIONS) {
-                IconButton(
-                    onClick = onRefreshCollections,
-                    modifier = Modifier.size(36.dp).tvFocusHighlight(CircleShape),
-                ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Обновить подборки")
-                }
-            }
-        }
-
-        // Row 2: Quick Era Strip + Filter / Sort / View / Search Action Bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LazyRow(
-                modifier = Modifier.weight(1f).tvNoSelfFocus(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(CinemaEraPreset.entries, key = { it.name }) { era ->
-                    FilterChip(
-                        selected = state.eraPreset == era && state.selectedTab != CinemaFormatTab.COLLECTIONS,
-                        onClick = { onSelectEraPreset(era) },
-                        label = { Text(era.labelRu, fontSize = 12.sp) },
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    )
-                }
-            }
-
-            // Filters button (Green B)
-            val filtersCount = state.activeFiltersCount
-            Surface(
-                modifier = Modifier
-                    .tvFocusHighlight(RoundedCornerShape(10.dp))
-                    .clickable(onClick = onToggleFiltersPanel),
-                shape = RoundedCornerShape(10.dp),
-                color = if (state.isFiltersExpanded || filtersCount > 0) Color(0xFF153A26) else SmotrimSurfaceDark,
-                border = BorderStroke(
-                    1.dp,
-                    if (state.isFiltersExpanded || filtersCount > 0) SmotrimArchiveGreen else SmotrimCardBorder,
-                ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(Icons.Filled.FilterList, contentDescription = null, tint = SmotrimArchiveGreen, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = if (filtersCount > 0) "Фильтры ($filtersCount)" else "Фильтры",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-
-            if (state.selectedTab != CinemaFormatTab.COLLECTIONS) {
-                // Sort button (Yellow C)
                 Surface(
                     modifier = Modifier
                         .tvFocusHighlight(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onOpenSortDialog),
+                        .clickable(onClick = onCloseOpenedShelf),
                     shape = RoundedCornerShape(10.dp),
                     color = SmotrimSurfaceDark,
-                    border = BorderStroke(1.dp, SmotrimCardBorder),
+                    border = BorderStroke(1.dp, SmotrimCyan),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null, tint = SmotrimGold, modifier = Modifier.size(16.dp))
-                        if (!isCompactPhone) {
-                            Text(state.sortMode.shortRu, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = SmotrimCyan, modifier = Modifier.size(16.dp))
+                        Text("Подборки", color = SmotrimCyan, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = openedShelf.title,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (openedShelf.subtitle.isNotBlank() && !isCompactPhone) {
+                        Text(
+                            text = openedShelf.subtitle,
+                            color = Color(0xFF8EA0BC),
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                CinemaRightToolbarButtons(
+                    state = state,
+                    displayedCount = displayedCount,
+                    showSearchBar = showSearchBar,
+                    isCompactPhone = isCompactPhone,
+                    onToggleFiltersPanel = onToggleFiltersPanel,
+                    onOpenSortDialog = onOpenSortDialog,
+                    onCycleViewMode = onCycleViewMode,
+                    onToggleSearchBar = onToggleSearchBar,
+                    onRefreshCollections = onRefreshCollections,
+                )
+            }
+        } else {
+            // Single compact row: Format Tabs on left + Filter / Sort / View / Search controls on right
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isCompactPhone) {
+                    LazyRow(
+                        modifier = Modifier.weight(1f).tvNoSelfFocus(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(CinemaFormatTab.entries, key = { it.name }) { tab ->
+                            FilterChip(
+                                selected = state.selectedTab == tab,
+                                onClick = { onSelectTab(tab) },
+                                label = { Text(tab.titleRu, fontSize = 12.5.sp) },
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                            )
+                        }
+                    }
+                } else {
+                    FlowRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        CinemaFormatTab.entries.forEach { tab ->
+                            FilterChip(
+                                selected = state.selectedTab == tab,
+                                onClick = { onSelectTab(tab) },
+                                label = {
+                                    Text(
+                                        text = tab.titleRu,
+                                        fontWeight = if (state.selectedTab == tab) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 12.5.sp,
+                                    )
+                                },
+                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                            )
                         }
                     }
                 }
 
-                // View toggle (Red A)
-                IconButton(
-                    onClick = onCycleViewMode,
-                    modifier = Modifier.size(36.dp).tvFocusHighlight(RoundedCornerShape(10.dp)),
-                ) {
-                    Icon(
-                        imageVector = if (state.viewMode == CinemaViewMode.POSTER_GRID) {
-                            Icons.AutoMirrored.Filled.ViewList
-                        } else {
-                            Icons.Filled.GridView
-                        },
-                        contentDescription = "Переключить вид витрины",
-                        tint = SmotrimCyan,
-                    )
-                }
-
-                // Inline Search toggle (Blue D)
-                IconButton(
-                    onClick = onToggleSearchBar,
-                    modifier = Modifier.size(36.dp).tvFocusHighlight(RoundedCornerShape(10.dp)),
-                ) {
-                    Icon(
-                        Icons.Filled.Search,
-                        contentDescription = "Поиск в Кинозале",
-                        tint = if (showSearchBar || state.inlineQuery.isNotBlank()) SmotrimGold else SmotrimCyan,
-                    )
-                }
+                CinemaRightToolbarButtons(
+                    state = state,
+                    displayedCount = displayedCount,
+                    showSearchBar = showSearchBar,
+                    isCompactPhone = isCompactPhone,
+                    onToggleFiltersPanel = onToggleFiltersPanel,
+                    onOpenSortDialog = onOpenSortDialog,
+                    onCycleViewMode = onCycleViewMode,
+                    onToggleSearchBar = onToggleSearchBar,
+                    onRefreshCollections = onRefreshCollections,
+                )
             }
         }
 
@@ -732,63 +902,45 @@ private fun CinemaTopNavigationHeader(
             }
         }
 
-        // Active section summary bar (Title + active facet pills + count)
-        if (state.selectedTab != CinemaFormatTab.COLLECTIONS) {
-            val activeFacetSummary = buildList {
-                state.facets.forEach { grp ->
-                    if (grp.key != "subscription") {
-                        val idx = grp.options.indexOfFirst { it.isSelected }
-                        if (idx > 0) add(grp.options[idx].name)
-                    }
-                }
-                if (state.spectacleGenreFilter.isNotBlank()) add(state.spectacleGenreFilter)
-                if (state.spectacleCountryFilter.isNotBlank()) add(state.spectacleCountryFilter)
-                if (state.eraPreset != CinemaEraPreset.ALL) add(state.eraPreset.labelRu)
-                if (state.ratingFilter != CinemaRatingFilter.ANY) add(state.ratingFilter.labelRu)
-                if (state.episodesFormatFilter != CinemaEpisodesFormatFilter.ALL) add(state.episodesFormatFilter.labelRu)
-                if (state.studioQueryFilter.isNotBlank()) add(state.studioQueryFilter)
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = buildString {
-                        append(state.selectedTab.titleRu)
-                        if (activeFacetSummary.isNotEmpty()) {
-                            append(" • ")
-                            append(activeFacetSummary.joinToString(" • "))
-                        }
-                    },
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+        // Compact single-line active filter summary ONLY when Filters panel is closed and user has active filters
+        if (!state.isFiltersExpanded && state.selectedTab != CinemaFormatTab.COLLECTIONS && state.activeFiltersCount > 0) {
+            val activeSummary = buildActiveFilterLabels(state)
+            if (activeSummary.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (state.activeFiltersCount > 0) {
-                        TextButton(
-                            onClick = onResetFilters,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(8.dp)),
+                    activeSummary.forEach { badge ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF102A42),
+                            border = BorderStroke(1.dp, SmotrimCardBorder),
                         ) {
-                            Text("Сбросить", fontSize = 11.5.sp, color = Color(0xFFFFAB91))
+                            Text(
+                                text = badge,
+                                color = SmotrimCyan,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
                         }
                     }
-                    val countText = when {
-                        state.totalServerCount > displayedCount && state.activeFiltersCount == 0 ->
-                            "В фонде: ${state.totalServerCount}"
-                        displayedCount > 0 -> "Показано: $displayedCount"
-                        else -> ""
-                    }
-                    if (countText.isNotBlank()) {
-                        Text(countText, fontSize = 12.sp, color = Color(0xFF8EA0BC))
+                    Surface(
+                        modifier = Modifier
+                            .tvFocusHighlight(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onResetFilters),
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFF331B1B),
+                        border = BorderStroke(1.dp, Color(0xFF8D4949)),
+                    ) {
+                        Text(
+                            text = "✕ Сбросить",
+                            color = Color(0xFFFFAB91),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
                     }
                 }
             }
@@ -797,176 +949,591 @@ private fun CinemaTopNavigationHeader(
 }
 
 @Composable
-private fun CinemaMultiFacetFilterPanel(
+private fun CinemaRightToolbarButtons(
     state: CinemaUiState,
-    onSelectEraPreset: (CinemaEraPreset) -> Unit,
-    onSelectRatingFilter: (CinemaRatingFilter) -> Unit,
-    onSelectEpisodesFormatFilter: (CinemaEpisodesFormatFilter) -> Unit,
-    onSelectStudioFilter: (String) -> Unit,
-    onSetFreeOnly: (Boolean) -> Unit,
-    onSelectFacetOption: (String, CinemaFacetOption) -> Unit,
+    displayedCount: Int,
+    showSearchBar: Boolean,
+    isCompactPhone: Boolean,
+    onToggleFiltersPanel: () -> Unit,
+    onOpenSortDialog: () -> Unit,
+    onCycleViewMode: () -> Unit,
+    onToggleSearchBar: () -> Unit,
+    onRefreshCollections: () -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (state.selectedTab != CinemaFormatTab.COLLECTIONS && !isCompactPhone) {
+            val countLabel = when {
+                state.totalServerCount > displayedCount && state.activeFiltersCount == 0 -> "${state.totalServerCount}"
+                displayedCount > 0 -> "$displayedCount"
+                else -> ""
+            }
+            if (countLabel.isNotBlank()) {
+                Text(
+                    text = countLabel,
+                    fontSize = 12.sp,
+                    color = Color(0xFF8EA0BC),
+                    modifier = Modifier.padding(end = 2.dp),
+                )
+            }
+        }
+
+        // Filters button (Green B)
+        val filtersCount = state.activeFiltersCount
+        Surface(
+            modifier = Modifier
+                .tvFocusHighlight(RoundedCornerShape(10.dp))
+                .clickable(onClick = onToggleFiltersPanel),
+            shape = RoundedCornerShape(10.dp),
+            color = if (state.isFiltersExpanded || filtersCount > 0) Color(0xFF153A26) else SmotrimSurfaceDark,
+            border = BorderStroke(
+                1.dp,
+                if (state.isFiltersExpanded || filtersCount > 0) SmotrimArchiveGreen else SmotrimCardBorder,
+            ),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(Icons.Filled.FilterList, contentDescription = null, tint = SmotrimArchiveGreen, modifier = Modifier.size(16.dp))
+                Text(
+                    text = if (filtersCount > 0) "Фильтры ($filtersCount)" else "Фильтры",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+
+        if (state.selectedTab == CinemaFormatTab.COLLECTIONS) {
+            IconButton(
+                onClick = onRefreshCollections,
+                modifier = Modifier.size(34.dp).tvFocusHighlight(CircleShape),
+            ) {
+                Icon(Icons.Filled.Refresh, contentDescription = "Обновить подборки")
+            }
+        } else {
+            // Sort button (Yellow C)
+            Surface(
+                modifier = Modifier
+                    .tvFocusHighlight(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onOpenSortDialog),
+                shape = RoundedCornerShape(10.dp),
+                color = SmotrimSurfaceDark,
+                border = BorderStroke(1.dp, SmotrimCardBorder),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null, tint = SmotrimGold, modifier = Modifier.size(16.dp))
+                    if (!isCompactPhone) {
+                        Text(state.sortMode.shortRu, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+
+            // View toggle (Red A)
+            IconButton(
+                onClick = onCycleViewMode,
+                modifier = Modifier.size(34.dp).tvFocusHighlight(RoundedCornerShape(10.dp)),
+            ) {
+                Icon(
+                    imageVector = if (state.viewMode == CinemaViewMode.POSTER_GRID) {
+                        Icons.AutoMirrored.Filled.ViewList
+                    } else {
+                        Icons.Filled.GridView
+                    },
+                    contentDescription = "Переключить вид витрины",
+                    tint = SmotrimCyan,
+                )
+            }
+
+            // Search toggle (Blue D)
+            IconButton(
+                onClick = onToggleSearchBar,
+                modifier = Modifier.size(34.dp).tvFocusHighlight(RoundedCornerShape(10.dp)),
+            ) {
+                Icon(
+                    Icons.Filled.Search,
+                    contentDescription = "Поиск в Кинозале",
+                    tint = if (showSearchBar || state.inlineQuery.isNotBlank()) SmotrimGold else SmotrimCyan,
+                )
+            }
+        }
+    }
+}
+
+private fun buildActiveFilterLabels(state: CinemaUiState): List<String> = buildList {
+    val defaultEra = state.openedCuratedShelf?.targetEra ?: CinemaEraPreset.ALL
+    if (state.eraPreset != defaultEra) add(state.eraPreset.labelRu)
+    state.facets.forEach { grp ->
+        if (grp.key != "subscription") {
+            val idx = grp.options.indexOfFirst { it.isSelected }
+            val opt = grp.options.getOrNull(idx)
+            if (idx > 0 && opt != null && !state.isBaseTabDefaultOption(grp.key, opt)) {
+                if (!(grp.key == "country" && opt.name.equals("СССР", true) && state.eraPreset.preferUssrSlug)) {
+                    add(opt.name)
+                }
+            }
+        }
+    }
+    if (state.spectacleGenreFilter.isNotBlank()) add(state.spectacleGenreFilter)
+    if (state.spectacleCountryFilter.isNotBlank()) add(state.spectacleCountryFilter)
+    if (state.ratingFilter != CinemaRatingFilter.ANY) add(state.ratingFilter.labelRu)
+    if (state.episodesFormatFilter != CinemaEpisodesFormatFilter.ALL) add(state.episodesFormatFilter.labelRu)
+    if (state.studioQueryFilter.isNotBlank()) {
+        val label = STUDIO_QUICK_TAGS.firstOrNull { it.first.equals(state.studioQueryFilter, true) }?.second ?: state.studioQueryFilter
+        add(label)
+    }
+    if (!state.freeOnly) add("Включая подписку")
+}
+
+/**
+ * Compact, zero-clipping wrapped `FlowRow` filter bar:
+ * All filter dimensions wrap naturally within the window width (no horizontal cut-off on the right!)
+ * and open fast multi-column grid dialogs on click / D-Pad OK.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CinemaCompactWrappedFilterPanel(
+    state: CinemaUiState,
+    onOpenEraAndYearPicker: () -> Unit,
+    onOpenRatingPicker: () -> Unit,
+    onOpenEpisodesFormatPicker: () -> Unit,
+    onOpenStudioPicker: () -> Unit,
     onOpenFacetPickerDialog: (CinemaFacetGroup) -> Unit,
+    onSetFreeOnly: (Boolean) -> Unit,
     onResetFilters: () -> Unit,
 ) {
+    val exactSelectedYear = state.facets
+        .firstOrNull { it.key == "year" }
+        ?.options
+        ?.drop(1)
+        ?.firstOrNull { it.isSelected }
+        ?.name
+
+    val eraButtonValue = when {
+        !exactSelectedYear.isNullOrBlank() -> exactSelectedYear
+        state.eraPreset != CinemaEraPreset.ALL -> state.eraPreset.labelRu
+        else -> "Все годы"
+    }
+    val isEraActive = !exactSelectedYear.isNullOrBlank() ||
+        state.eraPreset != (state.openedCuratedShelf?.targetEra ?: CinemaEraPreset.ALL)
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         color = SmotrimSurfaceDark,
         border = BorderStroke(1.dp, SmotrimCardBorder),
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // 1. Server Facet Selectors (Жанры • Поджанры • Страна • Точный год • Тип анимации)
-            val facetGroups = state.facets.filter { it.key != "subscription" && it.options.size > 1 }
-            if (facetGroups.isNotEmpty()) {
-                val genresGroup = facetGroups.firstOrNull { it.key == "genres" }
-                if (genresGroup != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Жанры:", fontSize = 12.sp, color = Color(0xFF9EB1CE), fontWeight = FontWeight.SemiBold)
-                            if (genresGroup.options.size > 12) {
-                                TextButton(
-                                    onClick = { onOpenFacetPickerDialog(genresGroup) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(8.dp)),
-                                ) {
-                                    Text("Все жанры (${genresGroup.options.size - 1}) ›", fontSize = 11.5.sp, color = SmotrimCyan)
-                                }
-                            }
-                        }
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            items(genresGroup.options.take(18), key = { "g_${it.name}_${it.url}" }) { opt ->
-                                val selected = if (state.selectedTab == CinemaFormatTab.SPECTACLES) {
-                                    (opt.url == "all" && state.spectacleGenreFilter.isBlank()) ||
-                                        opt.name.equals(state.spectacleGenreFilter, ignoreCase = true)
-                                } else {
-                                    opt.isSelected
-                                }
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { onSelectFacetOption("genres", opt) },
-                                    label = { Text(opt.name, fontSize = 12.sp) },
-                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                                )
-                            }
-                        }
-                    }
-                }
+            // 1. Era & Exact Year selector
+            CompactDropdownFilterPill(
+                prefix = "Годы",
+                value = eraButtonValue,
+                isHighlighted = isEraActive,
+                onClick = onOpenEraAndYearPicker,
+            )
 
-                // Dialog triggers for Sub-genres, Country, Exact Year, Type
-                val otherGroups = facetGroups.filter { it.key != "genres" }
-                if (otherGroups.isNotEmpty()) {
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(otherGroups, key = { "fg_${it.key}" }) { grp ->
-                            val selectedOpt = when {
-                                state.selectedTab == CinemaFormatTab.SPECTACLES && grp.key == "country" ->
-                                    grp.options.firstOrNull { it.name.equals(state.spectacleCountryFilter, true) }
-                                else -> grp.options.drop(1).firstOrNull { it.isSelected }
-                            }
-                            val titleRu = when (grp.key) {
-                                "sub-genres" -> "Поджанр"
-                                "country" -> "Страна"
-                                "year" -> "Точный год"
-                                "type" -> "Формат"
-                                else -> grp.placeholder.ifBlank { grp.key }
-                            }
-                            OutlinedButton(
-                                onClick = { onOpenFacetPickerDialog(grp) },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                border = BorderStroke(1.dp, if (selectedOpt != null) SmotrimGold else SmotrimCardBorder),
-                                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                            ) {
-                                Text(
-                                    text = if (selectedOpt != null) "$titleRu: ${selectedOpt.name}" else "$titleRu: Все ▾",
-                                    color = if (selectedOpt != null) SmotrimGold else Color(0xFFD5E1F2),
-                                    fontSize = 12.sp,
-                                )
-                            }
-                        }
-                    }
+            // 2. Server Facets (Жанр • Поджанр • Страна • Формат анимации)
+            val facetGroups = state.facets.filter {
+                it.key != "subscription" && it.key != "year" && it.options.size > 1
+            }
+            facetGroups.forEach { grp ->
+                val selectedOpt = when {
+                    state.selectedTab == CinemaFormatTab.SPECTACLES && grp.key == "genres" ->
+                        grp.options.firstOrNull { it.name.equals(state.spectacleGenreFilter, true) }
+                    state.selectedTab == CinemaFormatTab.SPECTACLES && grp.key == "country" ->
+                        grp.options.firstOrNull { it.name.equals(state.spectacleCountryFilter, true) }
+                    else -> grp.options.drop(1).firstOrNull { it.isSelected }
                 }
+                val prefixRu = when (grp.key) {
+                    "genres" -> "Жанр"
+                    "sub-genres" -> "Поджанр"
+                    "country" -> "Страна"
+                    "type" -> "Тип"
+                    else -> grp.placeholder.ifBlank { grp.key }
+                }
+                val isHighlighted = selectedOpt != null && !state.isBaseTabDefaultOption(grp.key, selectedOpt)
+                CompactDropdownFilterPill(
+                    prefix = prefixRu,
+                    value = selectedOpt?.name ?: "Все",
+                    isHighlighted = isHighlighted,
+                    onClick = { onOpenFacetPickerDialog(grp) },
+                )
             }
 
-            // 2. Rating KP + Availability (Free Only) + Episode Count Format
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().tvNoSelfFocus(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                item(key = "free_only_chip") {
-                    FilterChip(
-                        selected = state.freeOnly,
-                        onClick = { onSetFreeOnly(!state.freeOnly) },
-                        label = { Text("Бесплатно (без подписки)", fontSize = 12.sp) },
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    )
-                }
-                items(CinemaRatingFilter.entries, key = { it.name }) { rf ->
-                    FilterChip(
-                        selected = state.ratingFilter == rf,
-                        onClick = { onSelectRatingFilter(rf) },
-                        label = { Text(rf.labelRu, fontSize = 12.sp) },
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    )
-                }
-                items(CinemaEpisodesFormatFilter.entries, key = { it.name }) { ef ->
-                    FilterChip(
-                        selected = state.episodesFormatFilter == ef,
-                        onClick = { onSelectEpisodesFormatFilter(ef) },
-                        label = { Text(ef.labelRu, fontSize = 12.sp) },
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    )
-                }
-            }
+            // 3. Rating KP
+            CompactDropdownFilterPill(
+                prefix = "Рейтинг",
+                value = if (state.ratingFilter == CinemaRatingFilter.ANY) "Любой" else state.ratingFilter.labelRu,
+                isHighlighted = state.ratingFilter != CinemaRatingFilter.ANY,
+                onClick = onOpenRatingPicker,
+            )
 
-            // 3. Classic Soviet & Russian Film Studios Quick Tags + Reset Button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            // 4. Episode Count / Duration Format
+            CompactDropdownFilterPill(
+                prefix = "Серии",
+                value = when (state.episodesFormatFilter) {
+                    CinemaEpisodesFormatFilter.ALL -> "Любые"
+                    CinemaEpisodesFormatFilter.SINGLE -> "1 сер."
+                    CinemaEpisodesFormatFilter.MINI_SERIES -> "2–4 сер."
+                    CinemaEpisodesFormatFilter.MULTI_SERIES -> "5+ сер."
+                },
+                isHighlighted = state.episodesFormatFilter != CinemaEpisodesFormatFilter.ALL,
+                onClick = onOpenEpisodesFormatPicker,
+            )
+
+            // 5. Film Studio
+            val studioLabel = STUDIO_QUICK_TAGS
+                .firstOrNull { it.first.isNotEmpty() && it.first.equals(state.studioQueryFilter, true) }
+                ?.second
+                ?.replace("Киностудия им. М. ", "Им. ")
+                ?: if (state.studioQueryFilter.isNotBlank()) state.studioQueryFilter else "Все"
+            CompactDropdownFilterPill(
+                prefix = "Студия",
+                value = studioLabel,
+                isHighlighted = state.studioQueryFilter.isNotBlank(),
+                onClick = onOpenStudioPicker,
+            )
+
+            // 6. Free Content Toggle
+            Surface(
+                modifier = Modifier
+                    .tvFocusHighlight(RoundedCornerShape(9.dp))
+                    .clickable { onSetFreeOnly(!state.freeOnly) },
+                shape = RoundedCornerShape(9.dp),
+                color = if (state.freeOnly) Color(0xFF133322) else SmotrimSurfaceVariant,
+                border = BorderStroke(1.dp, if (state.freeOnly) SmotrimArchiveGreen else SmotrimCardBorder),
             ) {
-                LazyRow(
-                    modifier = Modifier.weight(1f).tvNoSelfFocus(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    items(STUDIO_QUICK_TAGS, key = { it.first }) { (queryTag, label) ->
-                        FilterChip(
-                            selected = state.studioQueryFilter.equals(queryTag, ignoreCase = true),
-                            onClick = { onSelectStudioFilter(queryTag) },
-                            label = { Text(label, fontSize = 11.5.sp) },
-                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                        )
+                    if (state.freeOnly) {
+                        Icon(Icons.Filled.Check, contentDescription = null, tint = SmotrimArchiveGreen, modifier = Modifier.size(14.dp))
                     }
+                    Text(
+                        text = "Бесплатно",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (state.freeOnly) Color(0xFFA5D6A7) else Color(0xFFB3C0D6),
+                    )
                 }
-                if (state.activeFiltersCount > 0) {
-                    TextButton(
-                        onClick = onResetFilters,
-                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
-                    ) {
-                        Text("Сбросить всё", fontSize = 12.sp, color = Color(0xFFFFAB91))
-                    }
+            }
+
+            // 7. Reset All Filters button (inline right inside FlowRow)
+            if (state.activeFiltersCount > 0) {
+                Surface(
+                    modifier = Modifier
+                        .tvFocusHighlight(RoundedCornerShape(9.dp))
+                        .clickable(onClick = onResetFilters),
+                    shape = RoundedCornerShape(9.dp),
+                    color = Color(0xFF331B1B),
+                    border = BorderStroke(1.dp, Color(0xFF8D4949)),
+                ) {
+                    Text(
+                        text = "✕ Сбросить всё",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFFFAB91),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
                 }
             }
         }
     }
 }
 
+@Composable
+private fun CompactDropdownFilterPill(
+    prefix: String,
+    value: String,
+    isHighlighted: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .tvFocusHighlight(RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(9.dp),
+        color = if (isHighlighted) Color(0xFF0E3958) else SmotrimSurfaceVariant,
+        border = BorderStroke(1.dp, if (isHighlighted) SmotrimGold else SmotrimCardBorder),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "$prefix:",
+                fontSize = 11.5.sp,
+                color = Color(0xFF9AB0CF),
+            )
+            Text(
+                text = value,
+                fontSize = 12.sp,
+                fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (isHighlighted) SmotrimGold else Color.White,
+                maxLines = 1,
+            )
+            Icon(
+                Icons.Filled.ArrowDropDown,
+                contentDescription = null,
+                tint = if (isHighlighted) SmotrimGold else Color(0xFF9AB0CF),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Combined Era Presets + Exact Year multi-column grid dialog.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CinemaEraAndYearGridDialog(
+    currentEra: CinemaEraPreset,
+    yearGroup: CinemaFacetGroup?,
+    onSelectEra: (CinemaEraPreset) -> Unit,
+    onSelectExactYear: (CinemaFacetOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val exactYears = remember(yearGroup) { yearGroup?.options?.drop(1).orEmpty() }
+    val hasExactYearSelected = remember(exactYears) { exactYears.any { it.isSelected } }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Эпоха и год выпуска", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().height(400.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Быстрый выбор эпохи / десятилетия:", fontSize = 12.sp, color = Color(0xFF9AB0CF), fontWeight = FontWeight.SemiBold)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CinemaEraPreset.entries.forEach { era ->
+                        val selected = !hasExactYearSelected && currentEra == era
+                        Surface(
+                            modifier = Modifier
+                                .tvFocusHighlight(RoundedCornerShape(9.dp))
+                                .clickable { onSelectEra(era) },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (selected) Color(0xFF0E3C5C) else SmotrimSurfaceVariant,
+                            border = BorderStroke(1.dp, if (selected) SmotrimCyan else SmotrimCardBorder),
+                        ) {
+                            Text(
+                                text = era.labelRu,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) Color.White else Color(0xFFD5E1F2),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+
+                if (exactYears.isNotEmpty()) {
+                    Text("Или выберите точный год (${exactYears.size}):", fontSize = 12.sp, color = Color(0xFF9AB0CF), fontWeight = FontWeight.SemiBold)
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(4),
+                        modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(exactYears, key = { "yr_${it.name}_${it.url}" }) { opt ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .tvFocusHighlight(RoundedCornerShape(8.dp))
+                                    .clickable { onSelectExactYear(opt) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (opt.isSelected) Color(0xFF0E3C5C) else SmotrimSurfaceVariant,
+                                border = BorderStroke(1.dp, if (opt.isSelected) SmotrimGold else SmotrimCardBorder),
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp),
+                                ) {
+                                    Text(
+                                        text = opt.name,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (opt.isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (opt.isSelected) SmotrimGold else Color(0xFFD5E1F2),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))) {
+                Text("Закрыть")
+            }
+        },
+    )
+}
+
+/**
+ * Multi-column grid dialog for Genres, Sub-genres, and Countries (pins СССР & Россия right at the top for Countries!).
+ */
+@Composable
+private fun CinemaFacetOptionGridDialog(
+    group: CinemaFacetGroup,
+    isSpectaclesTab: Boolean,
+    spectacleGenre: String,
+    spectacleCountry: String,
+    onSelect: (CinemaFacetOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var filterText by remember(group.key) { mutableStateOf("") }
+    val orderedOptions = remember(group.key, group.options) {
+        if (group.key == "country" && group.options.size > 3) {
+            val firstAll = group.options.take(1)
+            val rest = group.options.drop(1)
+            val pinned = rest.filter { it.name.equals("СССР", true) || it.name.equals("Россия", true) }
+                .sortedBy { if (it.name.equals("СССР", true)) 0 else 1 }
+            val others = rest.filterNot { it.name.equals("СССР", true) || it.name.equals("Россия", true) }
+            firstAll + pinned + others
+        } else {
+            group.options
+        }
+    }
+    val filteredOptions = remember(orderedOptions, filterText) {
+        val q = filterText.trim().lowercase()
+        if (q.isEmpty()) orderedOptions else orderedOptions.filter { it.name.lowercase().contains(q) }
+    }
+    val titleRu = when (group.key) {
+        "genres" -> "Выбор жанра"
+        "sub-genres" -> "Выбор поджанра"
+        "country" -> "Страна производства"
+        "type" -> "Формат"
+        else -> group.placeholder.ifBlank { "Выбор фильтра" }
+    }
+    val cols = if (group.key == "sub-genres") 2 else 2
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(titleRu, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().height(390.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (group.options.size > 10) {
+                    TvSafeSearchField(
+                        value = filterText,
+                        onValueChange = { filterText = it },
+                        onSubmit = {},
+                        placeholder = "Быстрый фильтр по списку (${group.options.size - 1})…",
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(cols),
+                    modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(filteredOptions, key = { "${it.name}_${it.url}" }) { opt ->
+                        val isSelected = when {
+                            isSpectaclesTab && group.key == "genres" ->
+                                (opt.url == "all" && spectacleGenre.isBlank()) || opt.name.equals(spectacleGenre, true)
+                            isSpectaclesTab && group.key == "country" ->
+                                (opt.url == "all" && spectacleCountry.isBlank()) || opt.name.equals(spectacleCountry, true)
+                            else -> opt.isSelected
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tvFocusHighlight(RoundedCornerShape(9.dp))
+                                .clickable { onSelect(opt) },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (isSelected) Color(0xFF0E3C5C) else SmotrimSurfaceVariant,
+                            border = BorderStroke(1.dp, if (isSelected) SmotrimCyan else SmotrimCardBorder),
+                        ) {
+                            Text(
+                                text = opt.name,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isSelected) Color.White else Color(0xFFD5E1F2),
+                                fontSize = 12.5.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))) {
+                Text("Закрыть")
+            }
+        },
+    )
+}
+
+@Composable
+private fun CinemaSimpleOptionDialog(
+    title: String,
+    options: List<Pair<String, Boolean>>,
+    onSelectIndex: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                options.forEachIndexed { idx, (label, selected) ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusHighlight(RoundedCornerShape(10.dp))
+                            .clickable { onSelectIndex(idx) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) Color(0xFF0E3C5C) else SmotrimSurfaceVariant,
+                        border = BorderStroke(1.dp, if (selected) SmotrimCyan else SmotrimCardBorder),
+                    ) {
+                        Text(
+                            text = label,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) Color.White else Color(0xFFD5E1F2),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp))) {
+                Text("Закрыть")
+            }
+        },
+    )
+}
+
 /**
  * Detailed horizontal card for `CinemaViewMode.DETAILED_LIST`:
- * Strictly follows `tvRowContainerHighlight` (non-focusable outer container) with horizontal sibling focus targets
- * so D-Pad Left/Right moves freely between card info, `▶ Смотреть`, and `★ Избранное`.
+ * Strictly follows `tvRowContainerHighlight` (non-focusable outer container) with horizontal sibling focus targets.
  */
 @Composable
 private fun CinemaDetailedBrandRowCard(
@@ -1196,79 +1763,6 @@ private fun RemoteColorLegendChip(
             maxLines = 1,
         )
     }
-}
-
-@Composable
-private fun CinemaFacetOptionPickerDialog(
-    group: CinemaFacetGroup,
-    onSelect: (CinemaFacetOption) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var filterText by remember(group.key) { mutableStateOf("") }
-    val filteredOptions = remember(group.options, filterText) {
-        val q = filterText.trim().lowercase()
-        if (q.isEmpty()) group.options else group.options.filter { it.name.lowercase().contains(q) }
-    }
-    val titleRu = when (group.key) {
-        "genres" -> "Выбор жанра"
-        "sub-genres" -> "Выбор поджанра"
-        "country" -> "Выбор страны производства"
-        "year" -> "Выбор года выпуска"
-        "type" -> "Выбор формата"
-        else -> group.placeholder.ifBlank { "Выбор фильтра" }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(titleRu, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().height(380.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (group.options.size > 12) {
-                    TvSafeSearchField(
-                        value = filterText,
-                        onValueChange = { filterText = it },
-                        onSubmit = {},
-                        placeholder = "Быстрый поиск в списке (${group.options.size})…",
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().tvNoSelfFocus(),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    items(filteredOptions, key = { "${it.name}_${it.url}" }) { opt ->
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .tvFocusHighlight(RoundedCornerShape(10.dp))
-                                .clickable { onSelect(opt) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (opt.isSelected) Color(0xFF0E3C5C) else SmotrimSurfaceVariant,
-                            border = BorderStroke(1.dp, if (opt.isSelected) SmotrimCyan else SmotrimCardBorder),
-                        ) {
-                            Text(
-                                text = opt.name,
-                                fontWeight = if (opt.isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (opt.isSelected) Color.White else Color(0xFFD5E1F2),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp)),
-            ) {
-                Text("Закрыть")
-            }
-        },
-    )
 }
 
 @Composable

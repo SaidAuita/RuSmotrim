@@ -106,6 +106,7 @@ data class CatalogUiState(
 
 data class CinemaUiState(
     val selectedTab: CinemaFormatTab = CinemaFormatTab.COLLECTIONS,
+    val openedCuratedShelf: CinemaCuratedShelf? = null,
     val viewMode: CinemaViewMode = CinemaViewMode.POSTER_GRID,
     val sortMode: CinemaSortMode = CinemaSortMode.POPULAR,
     val eraPreset: CinemaEraPreset = CinemaEraPreset.ALL,
@@ -128,10 +129,25 @@ data class CinemaUiState(
     val isLoadingMore: Boolean = false,
     val errorMessage: String = "",
 ) {
+    fun isBaseTabDefaultOption(groupKey: String, option: CinemaFacetOption): Boolean {
+        if (selectedTab == CinemaFormatTab.DOCUMENTARIES &&
+            groupKey == "genres" &&
+            (option.url == "/movie/documentaries" || option.name.equals("Документальные", ignoreCase = true))
+        ) {
+            return true
+        }
+        val shelfUrl = openedCuratedShelf?.targetFilterUrl
+        if (!shelfUrl.isNullOrBlank() && option.url == shelfUrl) {
+            return true
+        }
+        return false
+    }
+
     val activeFiltersCount: Int
         get() {
             var count = 0
-            if (eraPreset != CinemaEraPreset.ALL) count++
+            val defaultEra = openedCuratedShelf?.targetEra ?: CinemaEraPreset.ALL
+            if (eraPreset != defaultEra) count++
             if (ratingFilter != CinemaRatingFilter.ANY) count++
             if (episodesFormatFilter != CinemaEpisodesFormatFilter.ALL) count++
             if (studioQueryFilter.isNotBlank()) count++
@@ -142,9 +158,15 @@ data class CinemaUiState(
                 if (spectacleCountryFilter.isNotBlank()) count++
             } else {
                 count += facets.count { grp ->
-                    grp.key != "subscription" &&
-                        grp.selectedOption != null &&
-                        grp.options.indexOfFirst { it.isSelected } > 0
+                    if (grp.key == "subscription") return@count false
+                    val selIdx = grp.options.indexOfFirst { it.isSelected }
+                    val selOpt = grp.options.getOrNull(selIdx) ?: return@count false
+                    if (selIdx <= 0 || isBaseTabDefaultOption(grp.key, selOpt)) return@count false
+                    // Avoid double-counting USSR country when Soviet era preset already implies it
+                    if (grp.key == "country" && selOpt.name.equals("СССР", ignoreCase = true) && eraPreset.preferUssrSlug) {
+                        return@count false
+                    }
+                    true
                 }
             }
             return count
@@ -153,8 +175,11 @@ data class CinemaUiState(
     fun displayedBrands(): List<SmotrimBrandCard> {
         val q = inlineQuery.trim().lowercase()
         val studioQ = studioQueryFilter.trim().lowercase()
+        val excludeDocsInFictionMovies = selectedTab == CinemaFormatTab.MOVIES &&
+            !activeFilterUrl.contains("documentaries", ignoreCase = true)
         val filtered = rawBrands.filter { b ->
             if (freeOnly && !b.isFreeContent) return@filter false
+            if (excludeDocsInFictionMovies && b.isDocumentary) return@filter false
             if (!eraPreset.matchesYear(b.yearFrom, b.yearTo)) return@filter false
             if (ratingFilter.minKp > 0.0) {
                 val kp = b.ratingKp ?: b.ratingImdb ?: 0.0
@@ -582,12 +607,14 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
         tab: CinemaFormatTab,
         overrideFilterUrl: String? = null,
         overrideEra: CinemaEraPreset? = null,
+        openedShelf: CinemaCuratedShelf? = null,
     ) {
         cinemaLoadJob?.cancel()
         if (tab == CinemaFormatTab.COLLECTIONS) {
             _cinemaState.update {
                 it.copy(
                     selectedTab = CinemaFormatTab.COLLECTIONS,
+                    openedCuratedShelf = null,
                     isFiltersExpanded = false,
                     errorMessage = "",
                 )
@@ -601,16 +628,20 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
         _cinemaState.update {
             it.copy(
                 selectedTab = tab,
+                openedCuratedShelf = openedShelf,
                 eraPreset = targetEra,
+                ratingFilter = CinemaRatingFilter.ANY,
+                episodesFormatFilter = CinemaEpisodesFormatFilter.ALL,
+                studioQueryFilter = "",
                 activeFilterUrl = baseUrl,
                 spectacleGenreFilter = "",
                 spectacleCountryFilter = "",
                 inlineQuery = "",
-                rawBrands = emptyList(),
+                rawBrands = openedShelf?.brands.orEmpty(),
                 facets = emptyList(),
                 nextPageUrl = null,
                 hasMorePages = false,
-                totalServerCount = 0,
+                totalServerCount = openedShelf?.brands?.size ?: 0,
                 isLoading = true,
                 isLoadingMore = false,
                 errorMessage = "",
@@ -624,7 +655,7 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
             } else {
                 baseUrl
             }
-            loadCinemaFacetUrlInternal(effectiveUrl, ensureMinDisplayed = 16)
+            loadCinemaFacetUrlInternal(effectiveUrl, ensureMinDisplayed = 20)
         }
     }
 
@@ -633,7 +664,14 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
             tab = shelf.targetTab,
             overrideFilterUrl = shelf.targetFilterUrl,
             overrideEra = shelf.targetEra,
+            openedShelf = shelf,
         )
+    }
+
+    fun closeOpenedCinemaShelf(): Boolean {
+        if (_cinemaState.value.openedCuratedShelf == null) return false
+        selectCinemaTab(CinemaFormatTab.COLLECTIONS)
+        return true
     }
 
     fun selectCinemaFacetOption(groupKey: String, option: CinemaFacetOption) {
@@ -792,7 +830,14 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun resetCinemaFilters() {
-        val tab = _cinemaState.value.selectedTab
+        val cur = _cinemaState.value
+        val shelf = cur.openedCuratedShelf
+        val tab = cur.selectedTab
+        if (shelf != null) {
+            openCinemaShelf(shelf)
+            postMessage("Фильтры подборки сброшены")
+            return
+        }
         _cinemaState.update {
             it.copy(
                 eraPreset = CinemaEraPreset.ALL,

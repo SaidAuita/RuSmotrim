@@ -346,7 +346,7 @@ class SmotrimPlatformRepository(
     ): Result<List<CinemaCuratedShelf>> = withContext(Dispatchers.IO) {
         runCatching {
             coroutineScope {
-                suspend fun loadUrlBrands(slug: String): List<SmotrimBrandCard> =
+                suspend fun loadUrlBrands(slug: String, excludeDocs: Boolean = false): List<SmotrimBrandCard> =
                     runCatching {
                         val effective = applyCinemaUrlModifiers(slug, freeOnly = freeOnly)
                         val raw = executeGraphQlSync(
@@ -355,15 +355,18 @@ class SmotrimPlatformRepository(
                             variablesObj = buildJsonObject { put("url", JsonPrimitive(effective)) },
                         )
                         val page = parseCinemaCatalogFilterJson(raw, fallbackUrl = effective)
-                        if (hideRegional) page.brands.filter { !it.effectiveIsRegional } else page.brands
+                        page.brands.filter { b ->
+                            (!hideRegional || !b.effectiveIsRegional) &&
+                                (!excludeDocs || !b.isDocumentary)
+                        }
                     }.getOrDefault(emptyList())
 
-                val sovietGoldDef = async { loadUrlBrands("/movie/su") }
-                val russianNewDef = async { loadUrlBrands("/movie/ru") }
-                val adaptationsDef = async { loadUrlBrands("/movie/adaptations") }
-                val comediesDef = async { loadUrlBrands("/movie/comedies") }
+                val sovietGoldDef = async { loadUrlBrands("/movie/su", excludeDocs = true) }
+                val russianNewDef = async { loadUrlBrands("/movie/ru", excludeDocs = true) }
+                val adaptationsDef = async { loadUrlBrands("/movie/adaptations", excludeDocs = true) }
+                val comediesDef = async { loadUrlBrands("/movie/comedies", excludeDocs = true) }
                 val seriesDef = async { loadUrlBrands("/serials") }
-                val warHistDef = async { loadUrlBrands("/movie/historical") }
+                val warHistDef = async { loadUrlBrands("/movie/historical", excludeDocs = true) }
                 val spectaclesDef = async {
                     fetchCatalogBrands(typeId = 7, page = 1, first = 20, hideRegional = hideRegional)
                         .getOrNull()?.brands
