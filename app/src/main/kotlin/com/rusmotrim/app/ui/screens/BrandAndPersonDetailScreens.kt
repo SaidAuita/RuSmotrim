@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Button
@@ -121,6 +122,7 @@ fun BrandDetailOverlayScreen(
     onToggleWatchlistEpisode: (SmotrimEpisodeCard) -> Unit,
     onOpenPerson: (SmotrimPersonCard) -> Unit,
     onOpenSimilarBrand: (SmotrimBrandCard) -> Unit,
+    onSearchOnPlatform: ((String) -> Unit)? = null,
 ) {
     BackHandler(onBack = onBack)
 
@@ -643,14 +645,94 @@ fun BrandDetailOverlayScreen(
                             CircularProgressIndicator(color = SmotrimCyan)
                         }
                     }
+                } else if (state.episodes.isEmpty()) {
+                    item(key = "ep_empty_archive") {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = SmotrimSurfaceDark,
+                            border = BorderStroke(1.dp, Color(0xFF2A3954)),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = if (state.episodeSearchQuery.isNotBlank()) {
+                                        "По фильтру «${state.episodeSearchQuery}» внутри проекта выпуски не найдены."
+                                    } else {
+                                        "В открытом архиве платформы «Смотрим» у этого проекта сейчас нет доступных для воспроизведения файлов (истёк срок прав на онлайн-показ или страница опубликована как анонс)."
+                                    },
+                                    color = Color(0xFFB3C0D6),
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                )
+                                if (state.episodeSearchQuery.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = { onEpisodeSearchChange("") },
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp)),
+                                    ) {
+                                        Text("Сбросить фильтр выпусков")
+                                    }
+                                } else if (onSearchOnPlatform != null && !card?.title.isNullOrBlank()) {
+                                    OutlinedButton(
+                                        onClick = { onSearchOnPlatform(card!!.title) },
+                                        modifier = Modifier.tvFocusHighlight(RoundedCornerShape(12.dp)),
+                                    ) {
+                                        Icon(Icons.Filled.Search, contentDescription = null, tint = SmotrimCyan, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Поискать записи по названию на всей платформе", fontSize = 12.5.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 } else {
+                    val isMultiPart = state.totalEpisodes > 1 || state.episodes.size > 1
+                    val isAudioBookOrPlay = card?.isAudioBookOrPlay == true
+                    val parentTitle = card?.title.orEmpty()
+
                     itemsIndexed(state.episodes, key = { _, ep -> ep.episodeId }) { idx, ep ->
                         if (idx >= state.episodes.size - 6 && state.hasMoreEpisodes && !state.isLoadingEpisodes) {
                             LaunchedEffect(state.episodes.size) { onLoadMoreEpisodes() }
                         }
+                        val resolvedPartNum = remember(ep.title, ep.number, idx, state.totalEpisodes, state.episodeSortOrder, isMultiPart) {
+                            if (!isMultiPart) {
+                                null
+                            } else {
+                                ep.extractTitleSequenceNumber()
+                                    ?: when (state.episodeSortOrder) {
+                                        EpisodeSortOrder.CHRONOLOGICAL_ASC -> idx + 1
+                                        EpisodeSortOrder.NEWEST_FIRST ->
+                                            if (state.totalEpisodes >= state.episodes.size && state.totalEpisodes > 0) {
+                                                (state.totalEpisodes - idx).takeIf { it > 0 }
+                                            } else {
+                                                ep.number.takeIf { it > 0 }
+                                            }
+                                    }
+                            }
+                        }
+                        val badgeLabel = remember(resolvedPartNum, isMultiPart, isAudioBookOrPlay, card?.isMovieOrSeries) {
+                            when {
+                                !isMultiPart || resolvedPartNum == null || resolvedPartNum <= 0 -> null
+                                isAudioBookOrPlay -> "Часть $resolvedPartNum"
+                                card?.isMovieOrSeries == true -> "Серия $resolvedPartNum"
+                                else -> "№ $resolvedPartNum"
+                            }
+                        }
+                        val cleanRowTitle = remember(ep.title, parentTitle, isMultiPart, isAudioBookOrPlay, resolvedPartNum) {
+                            ep.formatInsideBrandTitle(
+                                parentBrandTitle = parentTitle,
+                                isMultiPartBrand = isMultiPart,
+                                isAudioBookOrPlay = isAudioBookOrPlay,
+                                resolvedPartNumber = resolvedPartNum,
+                            )
+                        }
                         val wId = ep.watchWorkId
                         SmotrimEpisodeRowCard(
-                            episode = ep,
+                            episode = ep.copy(
+                                imageUrl = ep.imageUrl ?: card?.bestImageUrl,
+                            ),
                             imageLoader = imageLoader,
                             watchProgress = wId?.let(watchHistoryById::get),
                             downloadRecord = wId?.let(downloadsByWorkId::get),
@@ -659,6 +741,9 @@ fun BrandDetailOverlayScreen(
                             onDownload = { onDownloadEpisode(ep) },
                             onToggleWatchlist = { onToggleWatchlistEpisode(ep) },
                             compactMobile = isCompactPhone,
+                            titleOverride = cleanRowTitle,
+                            partBadgeLabel = badgeLabel,
+                            showBrandEyebrow = false,
                         )
                     }
                 }

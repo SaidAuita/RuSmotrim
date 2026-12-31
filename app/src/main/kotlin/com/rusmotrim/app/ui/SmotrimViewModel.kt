@@ -1815,13 +1815,19 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
             ascendingOrder = sortOrder == EpisodeSortOrder.CHRONOLOGICAL_ASC,
         ).onSuccess { epPage ->
             updateTopBrandDetail(brandId) { st ->
-                val merged = if (page <= 1) {
+                val rawMerged = if (page <= 1) {
                     epPage.episodes
                 } else {
                     (st.episodes + epPage.episodes).distinctBy { it.episodeId }
                 }
+                val isBookOrPlay = st.detail?.card?.isAudioBookOrPlay == true || st.fallbackCard?.isAudioBookOrPlay == true
+                val sortedMerged = sortBrandEpisodesDeterministically(
+                    episodes = rawMerged,
+                    sortOrder = sortOrder,
+                    isAudioBookOrPlay = isBookOrPlay,
+                )
                 st.copy(
-                    episodes = merged,
+                    episodes = sortedMerged,
                     currentPage = epPage.currentPage,
                     hasMoreEpisodes = epPage.hasMorePages,
                     totalEpisodes = epPage.totalCount,
@@ -1841,6 +1847,63 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
     private fun updateTopBrandDetail(brandId: Int, transform: (BrandDetailUiState) -> BrandDetailUiState) {
         _brandDetailStack.update { stack ->
             stack.map { if (it.brandId == brandId) transform(it) else it }
+        }
+    }
+
+    companion object {
+        /**
+         * Deterministically orders brand episodes / chapters:
+         * - When Smotrim batch-imported all parts of an audiobook/series with the same timestamp (e.g. "Метель", 2020-03-20T00:01),
+         *   Postgres `ORDER BY air_date ASC` returns arbitrary order (`[1, 2, 4, 3]`) and CMS `number` can be scrambled.
+         * - Parsing explicit title sequence numbers ("Первая серия" .. "Четвертая серия", "Часть 1-я" .. "Часть 7-я")
+         *   + `audioPublicId / vodPublicId` tie-breaking guarantees strict `1 -> 2 -> 3 -> 4` ordering!
+         */
+        internal fun sortBrandEpisodesDeterministically(
+            episodes: List<SmotrimEpisodeCard>,
+            sortOrder: EpisodeSortOrder,
+            isAudioBookOrPlay: Boolean,
+        ): List<SmotrimEpisodeCard> {
+            if (episodes.size <= 1) return episodes
+            val titleNums = episodes.map { it.extractTitleSequenceNumber() }
+            val nonNullTitleNums = titleNums.filterNotNull()
+            val hasUniqueExplicitTitleOrder = isAudioBookOrPlay &&
+                nonNullTitleNums.size >= (episodes.size + 1) / 2 &&
+                nonNullTitleNums.distinct().size == nonNullTitleNums.size
+
+            return when (sortOrder) {
+                EpisodeSortOrder.CHRONOLOGICAL_ASC -> {
+                    if (hasUniqueExplicitTitleOrder) {
+                        episodes.sortedWith(
+                            compareBy<SmotrimEpisodeCard> { it.extractTitleSequenceNumber() ?: Int.MAX_VALUE }
+                                .thenBy { SmotrimPlatformRepository.parseSmotrimIsoToEpochMs(it.airDateRaw) }
+                                .thenBy { it.audioPublicId ?: it.vodPublicId ?: it.episodeId },
+                        )
+                    } else {
+                        episodes.sortedWith(
+                            compareBy<SmotrimEpisodeCard> { it.airDateRaw.take(10) }
+                                .thenBy { it.extractTitleSequenceNumber() ?: Int.MAX_VALUE }
+                                .thenBy { SmotrimPlatformRepository.parseSmotrimIsoToEpochMs(it.airDateRaw) }
+                                .thenBy { it.audioPublicId ?: it.vodPublicId ?: it.episodeId },
+                        )
+                    }
+                }
+                EpisodeSortOrder.NEWEST_FIRST -> {
+                    if (hasUniqueExplicitTitleOrder) {
+                        episodes.sortedWith(
+                            compareByDescending<SmotrimEpisodeCard> { it.extractTitleSequenceNumber() ?: -1 }
+                                .thenByDescending { SmotrimPlatformRepository.parseSmotrimIsoToEpochMs(it.airDateRaw) }
+                                .thenByDescending { it.audioPublicId ?: it.vodPublicId ?: it.episodeId },
+                        )
+                    } else {
+                        episodes.sortedWith(
+                            compareByDescending<SmotrimEpisodeCard> { it.airDateRaw.take(10) }
+                                .thenByDescending { SmotrimPlatformRepository.parseSmotrimIsoToEpochMs(it.airDateRaw) }
+                                .thenByDescending { it.extractTitleSequenceNumber() ?: -1 }
+                                .thenByDescending { it.audioPublicId ?: it.vodPublicId ?: it.episodeId },
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -2052,8 +2115,8 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
                     items.add(
                         PlayableMediaItem(
                             workId = workId,
-                            title = ch.displayFullTitle,
-                            subtitle = if (localRec != null) "Сохранено • MP3" else brandTitle,
+                            title = ch.concisePlaybackTitle(brandTitle),
+                            subtitle = if (localRec != null) "Сохранено • MP3 • $brandTitle" else brandTitle,
                             streamUrl = resolvedStream,
                             directMp4OrMp3Url = if (localRec != null) localRec.filePath else resolvedStream,
                             posterUrl = ch.imageUrl ?: brandPoster,
@@ -2108,7 +2171,11 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
                 hasMore = res.hasMorePages
                 page++
             }
-            val uniqueAudio = allChapters.distinctBy { it.audioPublicId ?: it.episodeId }
+            val uniqueAudio = sortBrandEpisodesDeterministically(
+                episodes = allChapters.distinctBy { it.audioPublicId ?: it.episodeId },
+                sortOrder = EpisodeSortOrder.CHRONOLOGICAL_ASC,
+                isAudioBookOrPlay = card?.isAudioBookOrPlay == true,
+            )
             if (uniqueAudio.isEmpty()) {
                 updateTopBrandDetail(brandId) { it.copy(isBatchDownloadingAll = false) }
                 postMessage("Доступные для сохранения MP3-главы не найдены")
@@ -2123,11 +2190,11 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
                     if (pid > 0L) api.fetchAudioStreams(pid).getOrNull()?.preferredExoPlayerUrl().orEmpty() else ""
                 }
                 if (directUrl.isNotBlank()) {
-                    val rawEpTitle = ep.title.trim().ifBlank { "Глава ${idx + 1}" }
-                    val numberedTitle = if (uniqueAudio.size > 1 && !rawEpTitle.first().isDigit()) {
-                        "${(idx + 1).toString().padStart(padWidth, '0')} - $rawEpTitle"
+                    val cleanEp = ep.cleanLocalTitle(brandTitle).ifBlank { "Часть ${idx + 1}" }
+                    val numberedTitle = if (uniqueAudio.size > 1 && !cleanEp.first().isDigit()) {
+                        "${(idx + 1).toString().padStart(padWidth, '0')} - $cleanEp"
                     } else {
-                        rawEpTitle
+                        cleanEp
                     }
                     val vod = SmotrimVodStreams(
                         publicId = if (pid > 0L) pid else directUrl.hashCode().toLong().let { if (it < 0) -it else it },
@@ -2157,8 +2224,8 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
         when {
             episode.hasVideoVod -> playVideoVod(
                 publicId = episode.vodPublicId!!,
-                fallbackTitle = episode.displayFullTitle,
-                fallbackSubtitle = episode.airDateFormatted.ifBlank { episode.brandTitle },
+                fallbackTitle = episode.concisePlaybackTitle(),
+                fallbackSubtitle = episode.brandTitle.ifBlank { episode.airDateFormatted },
                 posterUrl = episode.imageUrl,
                 brandId = episode.brandId,
                 forceRestart = forceRestart,
@@ -2167,8 +2234,8 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
             episode.hasAudioVod -> playAudioVod(
                 publicId = episode.audioPublicId ?: 0L,
                 directFallbackUrl = episode.directAudioUrl,
-                fallbackTitle = episode.displayFullTitle,
-                fallbackSubtitle = episode.airDateFormatted.ifBlank { episode.brandTitle },
+                fallbackTitle = episode.concisePlaybackTitle(),
+                fallbackSubtitle = episode.brandTitle.ifBlank { episode.airDateFormatted },
                 posterUrl = episode.imageUrl,
                 brandId = episode.brandId,
                 forceRestart = forceRestart,

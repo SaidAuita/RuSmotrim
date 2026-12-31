@@ -753,7 +753,8 @@ class SmotrimPlatformRepository(
 
     /**
      * Loads paginated episodes of a project (`brandId`) or a specific season (`seasonId`).
-     * Set `ascendingOrder = true` for audiobooks & multi-part radio plays so chapters load from Chapter 1 -> Chapter N!
+     * Automatically falls back to `brand.podcastMaterials` when a literary podcast / audio series (e.g. «Александр Мирер "Главный полдень"»,
+     * «Джек Лондон "Морской волк"») links its chapters via Smotrim's Podcast aggregator rather than `episodesFilter`!
      */
     suspend fun fetchBrandEpisodes(
         brandId: Int,
@@ -766,24 +767,67 @@ class SmotrimPlatformRepository(
     ): Result<SmotrimEpisodesPage> = withContext(Dispatchers.IO) {
         runCatching {
             require(brandId > 0) { "Некорректный brandId: $brandId" }
-            val vars = buildJsonObject {
-                put("brandId", JsonPrimitive(brandId))
-                if (seasonId != null && seasonId > 0) {
-                    put("seasonId", JsonPrimitive(seasonId))
+            val clampedFirst = first.coerceIn(1, 60)
+            val clampedPage = page.coerceAtLeast(1)
+            val cleanTitle = searchTitle.trim()
+
+            fun queryStandardEpisodes(targetSeasonId: Int?): SmotrimEpisodesPage {
+                val vars = buildJsonObject {
+                    put("brandId", JsonPrimitive(brandId))
+                    if (targetSeasonId != null && targetSeasonId > 0) {
+                        put("seasonId", JsonPrimitive(targetSeasonId))
+                    }
+                    if (cleanTitle.isNotEmpty()) {
+                        put("title", JsonPrimitive(cleanTitle))
+                    }
+                    put("first", JsonPrimitive(clampedFirst))
+                    put("page", JsonPrimitive(clampedPage))
                 }
-                val cleanTitle = searchTitle.trim()
-                if (cleanTitle.isNotEmpty()) {
-                    put("title", JsonPrimitive(cleanTitle))
-                }
-                put("first", JsonPrimitive(first.coerceIn(1, 60)))
-                put("page", JsonPrimitive(page.coerceAtLeast(1)))
+                val raw = executeGraphQlSync(
+                    operationName = if (ascendingOrder) OP_EPISODES_ASC_QUERY else OP_EPISODES_QUERY,
+                    query = if (ascendingOrder) QUERY_BRAND_EPISODES_ASC else QUERY_BRAND_EPISODES,
+                    variablesObj = vars,
+                )
+                return parseEpisodesQueryJson(raw, zoneId = zoneId)
             }
-            val raw = executeGraphQlSync(
-                operationName = if (ascendingOrder) OP_EPISODES_ASC_QUERY else OP_EPISODES_QUERY,
-                query = if (ascendingOrder) QUERY_BRAND_EPISODES_ASC else QUERY_BRAND_EPISODES,
-                variablesObj = vars,
-            )
-            parseEpisodesQueryJson(raw, zoneId = zoneId)
+
+            var resultPage = queryStandardEpisodes(seasonId)
+            // 1. If a seasonId was auto-selected by default on page 1 but returned 0 episodes, retry across the whole brand
+            if (resultPage.episodes.isEmpty() && seasonId != null && clampedPage == 1) {
+                val unseasoned = runCatching { queryStandardEpisodes(null) }.getOrNull()
+                if (unseasoned != null && unseasoned.episodes.isNotEmpty()) {
+                    resultPage = unseasoned
+                }
+            }
+            // 2. Fallback to `brand.podcastMaterials` (used by Smotrim for Podcast sub-brands & literary readings!)
+            if (resultPage.episodes.isEmpty()) {
+                val podcastPage = runCatching {
+                    val pmVars = buildJsonObject {
+                        put("brandId", JsonPrimitive(brandId))
+                        put("first", JsonPrimitive(clampedFirst))
+                        put("page", JsonPrimitive(clampedPage))
+                    }
+                    val pmRaw = executeGraphQlSync(
+                        operationName = if (ascendingOrder) OP_PODCAST_MATERIALS_ASC_QUERY else OP_PODCAST_MATERIALS_DESC_QUERY,
+                        query = if (ascendingOrder) QUERY_BRAND_PODCAST_MATERIALS_ASC else QUERY_BRAND_PODCAST_MATERIALS_DESC,
+                        variablesObj = pmVars,
+                    )
+                    parsePodcastMaterialsQueryJson(pmRaw, zoneId = zoneId)
+                }.getOrNull()
+                if (podcastPage != null && podcastPage.episodes.isNotEmpty()) {
+                    resultPage = if (cleanTitle.isNotEmpty()) {
+                        val tokens = cleanTitle.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+                        val matched = podcastPage.episodes.filter { ep ->
+                            val hay = "${ep.title} ${ep.description}".lowercase()
+                            tokens.all { hay.contains(it) }
+                        }
+                        podcastPage.copy(episodes = matched, totalCount = matched.size, hasMorePages = false)
+                    } else {
+                        podcastPage
+                    }
+                }
+            }
+            resultPage
         }
     }
 
@@ -1001,6 +1045,8 @@ class SmotrimPlatformRepository(
         const val OP_EPISODES_SEARCH = "EpisodesSearchQuery"
         const val OP_EPISODES_QUERY = "EpisodesQuery"
         const val OP_EPISODES_ASC_QUERY = "EpisodesAscQuery"
+        const val OP_PODCAST_MATERIALS_ASC_QUERY = "BrandPodcastMaterialsAscQuery"
+        const val OP_PODCAST_MATERIALS_DESC_QUERY = "BrandPodcastMaterialsDescQuery"
         const val OP_POPULAR_BRANDS = "PopularBrandsOfWeek"
         const val OP_CATALOG_BRANDS = "CatalogBrandsQuery"
         const val OP_CINEMA_CATALOG_FILTER = "CinemaCatalogFilterQuery"
@@ -1299,6 +1345,55 @@ class SmotrimPlatformRepository(
         val QUERY_BRAND_EPISODES_ASC = QUERY_BRAND_EPISODES
             .replace("query EpisodesQuery(", "query EpisodesAscQuery(")
             .replace("order: DESC", "order: ASC")
+
+        val QUERY_BRAND_PODCAST_MATERIALS_ASC = """
+            query BrandPodcastMaterialsAscQuery(${'$'}brandId: Int!, ${'$'}first: Int! = 50, ${'$'}page: Int! = 1) {
+              brand(id: ${'$'}brandId) {
+                podcastMaterials(first: ${'$'}first, page: ${'$'}page, order: Asc) {
+                  paginatorInfo {
+                    currentPage
+                    lastPage
+                    hasMorePages
+                    total
+                  }
+                  data {
+                    id
+                    title
+                    number
+                    description
+                    descriptionTagless
+                    airDate
+                    fullVideo {
+                      publicId
+                      duration
+                      images(presets: [Small, Medium]) {
+                        ... on Image { presets { name link width height } }
+                      }
+                    }
+                    audio {
+                      id
+                      publicId
+                      duration
+                      url
+                    }
+                    images(presets: [Small, Medium]) {
+                      ... on Image { presets { name link width height } }
+                    }
+                    brand {
+                      id
+                      title
+                      isRegional
+                      channels { id title isRegional }
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val QUERY_BRAND_PODCAST_MATERIALS_DESC = QUERY_BRAND_PODCAST_MATERIALS_ASC
+            .replace("query BrandPodcastMaterialsAscQuery(", "query BrandPodcastMaterialsDescQuery(")
+            .replace("order: Asc", "order: Desc")
 
         val QUERY_SEARCH_EPISODES = """
             query EpisodesSearchQuery(${'$'}query: String, ${'$'}first: Int = 40, ${'$'}page: Int = 1) {
@@ -2074,6 +2169,27 @@ class SmotrimPlatformRepository(
                 ?: return SmotrimEpisodesPage(emptyList(), 1, false, 0)
             val paginator = filterObj["paginatorInfo"].asObjOrNull()
             val list = filterObj["data"].asArrOrNull()
+                ?.mapNotNull { it.asObjOrNull()?.let { obj -> parseEpisodeCardObj(obj, zoneId) } }
+                .orEmpty()
+            return SmotrimEpisodesPage(
+                episodes = list,
+                currentPage = paginator?.intOrNullSafe("currentPage") ?: 1,
+                hasMorePages = paginator?.bool("hasMorePages") ?: false,
+                totalCount = paginator?.intOrNullSafe("total") ?: list.size,
+            )
+        }
+
+        fun parsePodcastMaterialsQueryJson(
+            rawJson: String,
+            zoneId: ZoneId = ZoneId.systemDefault(),
+        ): SmotrimEpisodesPage {
+            val root = compactJson.parseToJsonElement(rawJson).jsonObject
+            val pmObj = root["data"].asObjOrNull()
+                ?.get("brand").asObjOrNull()
+                ?.get("podcastMaterials").asObjOrNull()
+                ?: return SmotrimEpisodesPage(emptyList(), 1, false, 0)
+            val paginator = pmObj["paginatorInfo"].asObjOrNull()
+            val list = pmObj["data"].asArrOrNull()
                 ?.mapNotNull { it.asObjOrNull()?.let { obj -> parseEpisodeCardObj(obj, zoneId) } }
                 .orEmpty()
             return SmotrimEpisodesPage(

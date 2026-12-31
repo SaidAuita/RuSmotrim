@@ -810,6 +810,11 @@ private fun DesktopSmotrimRoot(
                                 onToggleWatchlistEpisode = vm::toggleWatchlistEpisode,
                                 onOpenPerson = { vm.openPersonDetail(it.personId, it) },
                                 onOpenSimilarBrand = { vm.openBrandDetail(it.brandId, it) },
+                                onSearchOnPlatform = { q ->
+                                    vm.closeAllOverlays()
+                                    if (useTvInterface) onSelectTvSection(TvLampaSection.SEARCH) else onSelectDesktopTab(DesktopTab.SEARCH)
+                                    vm.submitGlobalSearch(q)
+                                },
                             )
                         }
                     }

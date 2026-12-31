@@ -727,6 +727,99 @@ data class SmotrimEpisodeCard(
     val effectiveIsRegional: Boolean
         get() = isRegional || channels.any { it.isRegional }
 
+    /**
+     * Extracts an explicit episode/chapter/part number from `title` (digits like "Часть 3", "Глава 12", "1.",
+     * Roman numerals "Часть IV", or Russian ordinal words like "Первая серия" .. "Тридцать девятая серия").
+     * Note: intentionally prioritizes `title` over `number` because some Smotrim archive uploads (e.g. "Метель")
+     * have scrambled CMS `number` values while `title` ("Первая серия" .. "Четвертая серия") is exact.
+     */
+    fun extractTitleSequenceNumber(): Int? = parseRussianEpisodeSequenceFromTitle(title)
+
+    /**
+     * Strips redundant `parentBrandTitle` prefix from `title` so inside a project card (or alongside a brand eyebrow)
+     * every part shows its actual distinguishing name ("Первая серия", "Часть 1", etc.) instead of clipping after 70 chars.
+     */
+    fun cleanLocalTitle(parentBrandTitle: String = ""): String {
+        val raw = title.trim()
+        if (raw.isEmpty()) return ""
+        val brand = parentBrandTitle.trim().ifBlank { brandTitle.trim() }
+        if (brand.isEmpty()) return raw
+        if (raw.equals(brand, ignoreCase = true)) return ""
+
+        val candidatePrefixes = buildList {
+            add(brand)
+            // Also try core work title before ". Читает ..." or ". Радиоспектакль"
+            val beforeReader = brand.replace(
+                Regex("""[\.\s]+(?:Читает|Читают|Исполняет|Радиоспектакль|Аудиоспектакль|Моноспектакль).*$""", RegexOption.IGNORE_CASE),
+                "",
+            ).trim()
+            if (beforeReader.length >= 5 && !beforeReader.equals(brand, ignoreCase = true)) {
+                add(beforeReader)
+            }
+        }
+
+        for (pref in candidatePrefixes) {
+            if (raw.startsWith(pref, ignoreCase = true)) {
+                val rem = raw.substring(pref.length)
+                    .trimStart(' ', '.', ',', ':', ';', '-', '–', '—', '•', '/')
+                    .trim()
+                if (rem.isEmpty()) return ""
+                if (rem.length >= 2) return rem
+            }
+        }
+        return raw
+    }
+
+    /**
+     * Formats a clear, non-repetitive title for an episode/chapter row inside `BrandDetailOverlayScreen`.
+     */
+    fun formatInsideBrandTitle(
+        parentBrandTitle: String,
+        isMultiPartBrand: Boolean,
+        isAudioBookOrPlay: Boolean,
+        resolvedPartNumber: Int?,
+    ): String {
+        val local = cleanLocalTitle(parentBrandTitle)
+        if (!isMultiPartBrand) {
+            return local.ifBlank { title.ifBlank { parentBrandTitle.ifBlank { "Выпуск" } } }
+        }
+        val unitWord = if (isAudioBookOrPlay) "Часть" else "Выпуск"
+        if (local.isBlank()) {
+            return when {
+                resolvedPartNumber != null && resolvedPartNumber > 0 -> "$unitWord $resolvedPartNumber"
+                airDateFormatted.isNotBlank() -> "$unitWord от ${airDateFormatted.substringBefore(' ')}"
+                else -> unitWord
+            }
+        }
+        if (resolvedPartNumber != null && resolvedPartNumber > 0) {
+            val alreadyStartsWithNumberedUnit = Regex(
+                """^(?:част[ьи]|глав[аы]|сери[яи]|выпуск|книг[аи]|том|действи[ея]|акт|№|#|\d+\b)""",
+                RegexOption.IGNORE_CASE,
+            ).containsMatchIn(local)
+            if (!alreadyStartsWithNumberedUnit) {
+                return "$unitWord $resolvedPartNumber • $local"
+            }
+        }
+        return local
+    }
+
+    /**
+     * Concise playback / history title that puts the chapter/part name FIRST when `brandTitle` is long,
+     * so 2-line cards in Watch History, Downloads, and Home "Continue Watching" never look identical.
+     */
+    fun concisePlaybackTitle(fallbackBrandTitle: String = ""): String {
+        val bTitle = brandTitle.ifBlank { fallbackBrandTitle }.trim()
+        val local = cleanLocalTitle(bTitle)
+        val seq = extractTitleSequenceNumber()
+        return when {
+            bTitle.isBlank() -> title.ifBlank { if (number > 0) "Выпуск $number" else "Выпуск #$episodeId" }
+            local.isNotBlank() && bTitle.length > 28 -> "$local — $bTitle"
+            local.isNotBlank() -> "$bTitle • $local"
+            seq != null -> "Часть $seq — $bTitle"
+            else -> displayFullTitle
+        }
+    }
+
     val displayFullTitle: String
         get() = when {
             brandTitle.isNotBlank() && title.isNotBlank() &&
@@ -1030,4 +1123,108 @@ data class LocalDownloadRecord(
 
     val watchWorkId: String
         get() = if (isAudio) buildSmotrimAudioWorkId(publicId) else buildSmotrimVideoWorkId(publicId)
+}
+
+private val EXPLICIT_PART_NUM_REGEX = Regex(
+    """(?:част[ьи]|глав[аы]|сери[яи]|выпуск|книг[аи]|том|действи[ея]|акт|передач[аи]|урок|лекци[яи]|№|#)\s*(\d{1,4})(?=$|[^0-9])""",
+    RegexOption.IGNORE_CASE,
+)
+private val LEADING_PART_NUM_REGEX = Regex(
+    """^\s*(\d{1,3})\s*(?:-[а-яё]{1,3}(?=$|[^а-яёa-z0-9])|[\.\)\-–—:])""",
+    RegexOption.IGNORE_CASE,
+)
+private val TRAILING_PART_NUM_REGEX = Regex("""(?:^|[\.\-–—\s])(\d{1,3})\s*$""")
+private val ROMAN_PART_REGEX = Regex(
+    """(?:част[ьи]|глав[аы]|книг[аи]|том|действи[ея]|акт)\s+(X{0,2}(?:IX|IV|V?I{0,3}))(?=$|[^A-Za-zА-ЯЁа-яё0-9])""",
+    RegexOption.IGNORE_CASE,
+)
+
+private val RUSSIAN_TEENS_AND_TENS_EXACT = listOf(
+    "одиннадцат" to 11,
+    "двенадцат" to 12,
+    "тринадцат" to 13,
+    "четырнадцат" to 14,
+    "пятнадцат" to 15,
+    "шестнадцат" to 16,
+    "семнадцат" to 17,
+    "восемнадцат" to 18,
+    "девятнадцат" to 19,
+    "двадцат" to 20,
+    "тридцат" to 30,
+    "сороков" to 40,
+    "пятидесят" to 50,
+    "десят" to 10,
+)
+
+private val RUSSIAN_COMPOUND_TENS = listOf(
+    "пятьдесят" to 50,
+    "сорок" to 40,
+    "тридцать" to 30,
+    "двадцать" to 20,
+)
+
+private val RUSSIAN_UNIT_ORDINALS = listOf(
+    "перв" to 1,
+    "втор" to 2,
+    "трет" to 3,
+    "четверт" to 4,
+    "четвёрт" to 4,
+    "пят" to 5,
+    "шест" to 6,
+    "седьм" to 7,
+    "восьм" to 8,
+    "девят" to 9,
+)
+
+internal fun parseRussianEpisodeSequenceFromTitle(rawTitle: String): Int? {
+    val t = rawTitle.trim()
+    if (t.isEmpty()) return null
+
+    EXPLICIT_PART_NUM_REGEX.find(t)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it > 0 }?.let { return it }
+    LEADING_PART_NUM_REGEX.find(t)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it > 0 }?.let { return it }
+
+    val lower = t.lowercase()
+    for ((tenWord, tenVal) in RUSSIAN_COMPOUND_TENS) {
+        val idx = lower.indexOf(tenWord)
+        if (idx >= 0) {
+            val after = lower.substring(idx + tenWord.length).trimStart()
+            for ((unitStem, unitVal) in RUSSIAN_UNIT_ORDINALS) {
+                if (after.startsWith(unitStem)) {
+                    return tenVal + unitVal
+                }
+            }
+        }
+    }
+    for ((stem, num) in RUSSIAN_TEENS_AND_TENS_EXACT) {
+        if (Regex("""(?:^|[^а-яёa-z0-9])$stem[а-яё]*(?=$|[^а-яёa-z0-9])""").containsMatchIn(lower)) {
+            return num
+        }
+    }
+    for ((stem, num) in RUSSIAN_UNIT_ORDINALS) {
+        if (Regex("""(?:^|[^а-яёa-z0-9])$stem(?:ая|ый|ое|ые|ой|ей|ью|ья|ье|ьи|ий|ую|ого|ьего|ому|ьему)(?=$|[^а-яёa-z0-9])""").containsMatchIn(lower)) {
+            return num
+        }
+    }
+
+    ROMAN_PART_REGEX.find(t)?.groupValues?.getOrNull(1)?.uppercase()?.takeIf { it.isNotEmpty() }?.let { roman ->
+        romanToIntSmall(roman)?.takeIf { it > 0 }?.let { return it }
+    }
+
+    TRAILING_PART_NUM_REGEX.find(t)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        ?.takeIf { it in 1..250 }
+        ?.let { return it }
+
+    return null
+}
+
+private fun romanToIntSmall(roman: String): Int? {
+    val vals = mapOf('I' to 1, 'V' to 5, 'X' to 10)
+    var total = 0
+    var prev = 0
+    for (ch in roman.reversed()) {
+        val v = vals[ch] ?: return null
+        if (v < prev) total -= v else total += v
+        prev = v
+    }
+    return total.takeIf { it > 0 }
 }

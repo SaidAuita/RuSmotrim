@@ -822,6 +822,16 @@ private fun RuSmotrimAdaptiveRoot(
                                 onToggleWatchlistEpisode = vm::toggleWatchlistEpisode,
                                 onOpenPerson = { vm.openPersonDetail(it.personId, it) },
                                 onOpenSimilarBrand = { vm.openBrandDetail(it.brandId, it) },
+                                onSearchOnPlatform = { q ->
+                                    vm.closeAllOverlays()
+                                    if (useTvInterface) {
+                                        if (tvSection != TvLampaSection.SEARCH) previousTvSectionForSearch = tvSection
+                                        tvSection = TvLampaSection.SEARCH
+                                    } else {
+                                        mobileOverlaySection = "SEARCH"
+                                    }
+                                    vm.submitGlobalSearch(q)
+                                },
                             )
                         }
                     }

@@ -326,10 +326,25 @@ fun SmotrimEpisodeRowCard(
     onOpenBrand: (() -> Unit)? = null,
     compactMobile: Boolean = false,
     primaryFocusRequester: FocusRequester? = null,
+    titleOverride: String? = null,
+    partBadgeLabel: String? = null,
+    showBrandEyebrow: Boolean = true,
 ) {
     val playBtnMod = Modifier
         .then(if (primaryFocusRequester != null) Modifier.focusRequester(primaryFocusRequester) else Modifier)
         .tvFocusHighlight(RoundedCornerShape(20.dp))
+
+    val cleanLocal = remember(episode.title, episode.brandTitle) { episode.cleanLocalTitle(episode.brandTitle) }
+    val effectiveTitle = when {
+        !titleOverride.isNullOrBlank() -> titleOverride
+        showBrandEyebrow && episode.brandTitle.isNotBlank() && cleanLocal.isNotBlank() -> cleanLocal
+        else -> episode.displayFullTitle
+    }
+    val effectiveEyebrow = if (titleOverride == null && showBrandEyebrow && episode.brandTitle.isNotBlank() && cleanLocal.isNotBlank()) {
+        episode.brandTitle
+    } else {
+        null
+    }
 
     Surface(
         modifier = Modifier
@@ -359,10 +374,28 @@ fun SmotrimEpisodeRowCard(
                         SmotrimAsyncImage(
                             url = episode.imageUrl,
                             imageLoader = imageLoader,
-                            contentDescription = episode.displayFullTitle,
-                            fallbackTitle = episode.displayFullTitle,
+                            contentDescription = effectiveTitle,
+                            fallbackTitle = partBadgeLabel ?: effectiveTitle,
                             modifier = Modifier.fillMaxSize(),
                         )
+                        if (!partBadgeLabel.isNullOrBlank()) {
+                            Surface(
+                                color = Color(0xEB0A2239),
+                                shape = RoundedCornerShape(5.dp),
+                                border = BorderStroke(1.dp, SmotrimCyan.copy(alpha = 0.7f)),
+                                modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
+                            ) {
+                                Text(
+                                    text = partBadgeLabel,
+                                    color = SmotrimGold,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                )
+                            }
+                        }
                         if (episode.durationSec > 0) {
                             Surface(
                                 color = Color(0xCC000000),
@@ -387,19 +420,30 @@ fun SmotrimEpisodeRowCard(
                         }
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (!effectiveEyebrow.isNullOrBlank()) {
+                            Text(
+                                text = effectiveEyebrow,
+                                color = SmotrimCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Text(
-                            text = episode.displayFullTitle,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.5.sp,
+                            text = effectiveTitle,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        val meta = listOfNotNull(
-                            episode.airDateFormatted.takeIf { it.isNotBlank() },
-                            if (!episode.hasVideoVod && episode.hasAudioVod) "Аудио" else null,
-                        ).joinToString(" • ")
+                        val meta = buildList {
+                            episode.airDateFormatted.takeIf { it.isNotBlank() }?.let(::add)
+                            if (!episode.hasVideoVod && episode.hasAudioVod) add("Аудио")
+                            if (watchProgress?.isCompleted == true) add("✓ Готово")
+                        }.joinToString(" • ")
                         if (meta.isNotBlank()) {
-                            Text(meta, color = Color(0xFF8EA0BC), fontSize = 11.sp, maxLines = 1)
+                            Text(meta, color = Color(0xFF8EA0BC), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -473,10 +517,28 @@ fun SmotrimEpisodeRowCard(
                         SmotrimAsyncImage(
                             url = episode.imageUrl,
                             imageLoader = imageLoader,
-                            contentDescription = episode.displayFullTitle,
-                            fallbackTitle = episode.displayFullTitle,
+                            contentDescription = effectiveTitle,
+                            fallbackTitle = partBadgeLabel ?: effectiveTitle,
                             modifier = Modifier.fillMaxSize(),
                         )
+                        if (!partBadgeLabel.isNullOrBlank()) {
+                            Surface(
+                                color = Color(0xEB0A2239),
+                                shape = RoundedCornerShape(5.dp),
+                                border = BorderStroke(1.dp, SmotrimCyan.copy(alpha = 0.7f)),
+                                modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
+                            ) {
+                                Text(
+                                    text = partBadgeLabel,
+                                    color = SmotrimGold,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
                         if (episode.durationSec > 0) {
                             Surface(
                                 color = Color(0xCC000000),
@@ -504,9 +566,19 @@ fun SmotrimEpisodeRowCard(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
+                        if (!effectiveEyebrow.isNullOrBlank()) {
+                            Text(
+                                text = effectiveEyebrow,
+                                color = SmotrimCyan,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Text(
-                            text = episode.displayFullTitle,
-                            fontWeight = FontWeight.SemiBold,
+                            text = effectiveTitle,
+                            fontWeight = FontWeight.Bold,
                             fontSize = 14.5.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -515,6 +587,7 @@ fun SmotrimEpisodeRowCard(
                             if (episode.airDateFormatted.isNotBlank()) add(episode.airDateFormatted)
                             episode.channels.firstOrNull()?.title?.takeIf { it.isNotBlank() }?.let(::add)
                             if (!episode.hasVideoVod && episode.hasAudioVod) add("Аудиовыпуск")
+                            if (watchProgress?.isCompleted == true) add("✓ Готово")
                         }.joinToString(" • ")
                         if (meta.isNotBlank()) {
                             Text(meta, color = Color(0xFF8EA0BC), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
