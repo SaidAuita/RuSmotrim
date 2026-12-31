@@ -6,6 +6,9 @@ import com.rusmotrim.app.data.model.CinemaEraPreset
 import com.rusmotrim.app.data.model.CinemaFacetGroup
 import com.rusmotrim.app.data.model.CinemaFacetOption
 import com.rusmotrim.app.data.model.CinemaFormatTab
+import com.rusmotrim.app.data.model.PhonotekaCuratedShelf
+import com.rusmotrim.app.data.model.PhonotekaEraPreset
+import com.rusmotrim.app.data.model.PhonotekaFormatTab
 import com.rusmotrim.app.data.model.SmotrimBrandCard
 import com.rusmotrim.app.data.model.SmotrimBrandCategory
 import com.rusmotrim.app.data.model.SmotrimBrandDetail
@@ -246,14 +249,19 @@ class SmotrimPlatformRepository(
                 val programsDef = async { fetchCatalogBrands(typeId = 4, page = 1, first = 20, hideRegional = hideRegional).getOrNull()?.brands.orEmpty() }
                 val theatreDef = async { fetchCatalogBrands(typeId = 7, page = 1, first = 20, hideRegional = hideRegional).getOrNull()?.brands.orEmpty() }
                 val podcastsDef = async { fetchCatalogBrands(typeId = 10, page = 1, first = 20, hideRegional = hideRegional).getOrNull()?.brands.orEmpty() }
-                val audiobooksDef = async { fetchCatalogBrands(typeId = 9, page = 1, first = 20, hideRegional = hideRegional).getOrNull()?.brands.orEmpty() }
+                val audiobooksDef = async {
+                    fetchCinemaCatalogFilter(url = "/audiobooks", freeOnly = true, batchPages = 1, hideRegional = hideRegional)
+                        .getOrNull()?.brands
+                        ?: fetchCatalogBrands(typeId = 9, page = 1, first = 20, hideRegional = hideRegional).getOrNull()?.brands.orEmpty()
+                }
+                val audioPlaysDef = async { fetchCatalogBrands(typeId = 11, page = 1, first = 20, hideRegional = hideRegional).getOrNull()?.brands.orEmpty() }
 
                 val pop = popularDef.await().filter { !hideRegional || !it.effectiveIsRegional }
                 val films = filmsDef.await()
                 val series = seriesDef.await()
                 val programs = programsDef.await()
                 val theatre = theatreDef.await()
-                val audioCombined = (audiobooksDef.await() + podcastsDef.await()).distinctBy { it.brandId }
+                val audioCombined = (audiobooksDef.await() + audioPlaysDef.await() + podcastsDef.await()).distinctBy { it.brandId }
 
                 buildList {
                     if (pop.isNotEmpty()) {
@@ -272,7 +280,7 @@ class SmotrimPlatformRepository(
                         add(SmotrimHomeShelf("theatre", "Театр, опера и балет", "Золотая коллекция сцены", SmotrimBrandCategory.SPECTACLES, theatre))
                     }
                     if (audioCombined.isNotEmpty()) {
-                        add(SmotrimHomeShelf("audio", "Аудиокниги, радиоспектакли и подкасты", "Маяк • Радио Культура • Гостелерадиофонд", SmotrimBrandCategory.AUDIOBOOKS, audioCombined))
+                        add(SmotrimHomeShelf("audio", "Фонотека: аудиокниги, радиоспектакли и подкасты", "Гостелерадиофонд • Радио Культура • Радио России • Маяк", SmotrimBrandCategory.AUDIOBOOKS, audioCombined))
                     }
                 }
             }
@@ -564,7 +572,188 @@ class SmotrimPlatformRepository(
     }
 
     /**
+     * Loads the complete Radio Plays / Audio Spectacles (`type_id = 11` «Аудиоспектакли» + `/audiobooks?filter&genre=plays`
+     * + `/audiobooks?filter&genre=performances` + flagship `Радиотеатр` brand `63011`) catalog in parallel.
+     */
+    suspend fun fetchAllAudioSpectaclesCatalog(
+        freeOnly: Boolean = true,
+        hideRegional: Boolean = true,
+    ): Result<List<SmotrimBrandCard>> = withContext(Dispatchers.IO) {
+        runCatching {
+            coroutineScope {
+                val type11Def = async {
+                    fetchCatalogBrands(typeId = 11, page = 1, first = 60, hideRegional = hideRegional)
+                        .getOrNull()?.brands.orEmpty()
+                }
+                val playsDef = async {
+                    fetchCinemaCatalogFilter("/audiobooks?filter&genre=plays", freeOnly = freeOnly, batchPages = 1, hideRegional = hideRegional)
+                        .getOrNull()?.brands.orEmpty()
+                }
+                val perfDef = async {
+                    fetchCinemaCatalogFilter("/audiobooks?filter&genre=performances", freeOnly = freeOnly, batchPages = 1, hideRegional = hideRegional)
+                        .getOrNull()?.brands.orEmpty()
+                }
+                val radioTheatreDef = async {
+                    runCatching { fetchBrandDetail(63011, hideRegional = hideRegional).getOrNull()?.card }.getOrNull()
+                }
+                val searchPlaysDef = async {
+                    searchGlobal("радиоспектакль", firstEpisodes = 10)
+                        .getOrNull()?.let { it.audioBrands + it.programs + it.moviesAndSeries }
+                        ?.filter { it.isAudioProject || it.isAudioSpectacle }
+                        .orEmpty()
+                }
+
+                buildList {
+                    radioTheatreDef.await()?.let(::add)
+                    addAll(type11Def.await())
+                    addAll(playsDef.await())
+                    addAll(perfDef.await())
+                    addAll(searchPlaysDef.await())
+                }
+                    .distinctBy { it.brandId }
+                    .filter { (!freeOnly || it.isFreeContent) && (!hideRegional || !it.effectiveIsRegional) }
+            }
+        }
+    }
+
+    /**
+     * Loads curated editorial shelves for the «Подборки» tab of «Фонотека» in parallel.
+     */
+    suspend fun fetchPhonotekaCuratedShelves(
+        freeOnly: Boolean = true,
+        hideRegional: Boolean = true,
+    ): Result<List<PhonotekaCuratedShelf>> = withContext(Dispatchers.IO) {
+        runCatching {
+            coroutineScope {
+                suspend fun loadUrlBrands(slug: String): List<SmotrimBrandCard> =
+                    runCatching {
+                        val effective = applyCinemaUrlModifiers(slug, freeOnly = freeOnly)
+                        val raw = executeGraphQlSync(
+                            operationName = OP_CINEMA_CATALOG_FILTER,
+                            query = QUERY_CINEMA_CATALOG_FILTER,
+                            variablesObj = buildJsonObject { put("url", JsonPrimitive(effective)) },
+                        )
+                        parseCinemaCatalogFilterJson(raw, fallbackUrl = effective).brands
+                            .filter { !hideRegional || !it.effectiveIsRegional }
+                    }.getOrDefault(emptyList())
+
+                val ussrGoldDef = async { loadUrlBrands("/audiobooks?filter&country=su") }
+                val radioPlaysDef = async { fetchAllAudioSpectaclesCatalog(freeOnly = freeOnly, hideRegional = hideRegional).getOrDefault(emptyList()) }
+                val allAudiobooksDef = async {
+                    fetchCinemaCatalogFilter("/audiobooks", freeOnly = freeOnly, batchPages = 2, hideRegional = hideRegional)
+                        .getOrNull()?.brands.orEmpty()
+                }
+                val classicsDef = async { loadUrlBrands("/audiobooks?filter&genre=classical-literature") }
+                val russianClassicsDef = async { loadUrlBrands("/audiobooks?filter&genre=russian-classics") }
+                val fairytalesDef = async { loadUrlBrands("/audiobooks?filter&genre=fairytales") }
+                val childrensDef = async { loadUrlBrands("/audiobooks?filter&genre=childrens") }
+                val litReadingsDef = async { loadUrlBrands("/podcast?filter&genre=literature") }
+                val historyCultureDef = async {
+                    (loadUrlBrands("/podcast?filter&genre=historical") + loadUrlBrands("/podcast?filter&genre=culture"))
+                        .distinctBy { it.brandId }
+                }
+
+                val allBooks = allAudiobooksDef.await()
+                val radioPlays = radioPlaysDef.await()
+                val greatActorsShelf = (allBooks + radioPlays)
+                    .distinctBy { it.brandId }
+                    .filter { it.narratorLabel.isNotBlank() }
+
+                buildList {
+                    ussrGoldDef.await().takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            PhonotekaCuratedShelf(
+                                id = "phono_ussr_gold",
+                                title = "Золотой радиофонд СССР (Гостелерадиофонд)",
+                                subtitle = "Легендарные записи Всесоюзного радио 1943–1991 гг.",
+                                targetTab = PhonotekaFormatTab.AUDIOBOOKS,
+                                targetFilterUrl = "/audiobooks?filter&country=su",
+                                targetEra = PhonotekaEraPreset.GOSTELERADIO_USSR,
+                                brands = it,
+                            ),
+                        )
+                    }
+                    radioPlays.takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            PhonotekaCuratedShelf(
+                                id = "phono_radio_plays",
+                                title = "Радиоспектакли, пьесы и «Театр у микрофона»",
+                                subtitle = "Аудиоспектакли, моноспектакли и цикл «Радиотеатр» (350+ постановок)",
+                                targetTab = PhonotekaFormatTab.RADIO_PLAYS,
+                                brands = it,
+                            ),
+                        )
+                    }
+                    greatActorsShelf.takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            PhonotekaCuratedShelf(
+                                id = "phono_great_actors",
+                                title = "Читают великие актёры",
+                                subtitle = "Олег Ефремов • Иннокентий Смоктуновский • Валентин Гафт • Леонид Филатов • Сергей Пускепалис",
+                                targetTab = PhonotekaFormatTab.AUDIOBOOKS,
+                                targetFilterUrl = "/audiobooks",
+                                brands = it,
+                            ),
+                        )
+                    }
+                    val classicsMerged = (classicsDef.await() + russianClassicsDef.await()).distinctBy { it.brandId }
+                    classicsMerged.takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            PhonotekaCuratedShelf(
+                                id = "phono_classics",
+                                title = "Русская и мировая классика",
+                                subtitle = "Романы, повести, рассказы и поэзия",
+                                targetTab = PhonotekaFormatTab.AUDIOBOOKS,
+                                targetFilterUrl = "/audiobooks?filter&genre=classical-literature",
+                                brands = it,
+                            ),
+                        )
+                    }
+                    val kidsMerged = (fairytalesDef.await() + childrensDef.await()).distinctBy { it.brandId }
+                    kidsMerged.takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            PhonotekaCuratedShelf(
+                                id = "phono_fairytales",
+                                title = "Детские сказки и аудиопостановки",
+                                subtitle = "Николай Литвинов, пластинки и музыкальные радиосказки",
+                                targetTab = PhonotekaFormatTab.AUDIOBOOKS,
+                                targetFilterUrl = "/audiobooks?filter&genre=fairytales",
+                                brands = it,
+                            ),
+                        )
+                    }
+                    litReadingsDef.await().takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            PhonotekaCuratedShelf(
+                                id = "phono_lit_readings",
+                                title = "Литературные чтения и сериалы",
+                                subtitle = "Книги по главам на «Радио Культура» и «Радио России» (300+ циклов)",
+                                targetTab = PhonotekaFormatTab.LITERATURE,
+                                targetFilterUrl = "/podcast?filter&genre=literature",
+                                brands = it,
+                            ),
+                        )
+                    }
+                    historyCultureDef.await().takeIf { it.isNotEmpty() }?.let {
+                        add(
+                            PhonotekaCuratedShelf(
+                                id = "phono_history_culture",
+                                title = "История, культура и искусство",
+                                subtitle = "Познавательные аудиоциклы и лекции ВГТРК",
+                                targetTab = PhonotekaFormatTab.PODCASTS,
+                                targetFilterUrl = "/podcast?filter&genre=historical",
+                                brands = it,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Loads paginated episodes of a project (`brandId`) or a specific season (`seasonId`).
+     * Set `ascendingOrder = true` for audiobooks & multi-part radio plays so chapters load from Chapter 1 -> Chapter N!
      */
     suspend fun fetchBrandEpisodes(
         brandId: Int,
@@ -572,6 +761,7 @@ class SmotrimPlatformRepository(
         searchTitle: String = "",
         page: Int = 1,
         first: Int = 40,
+        ascendingOrder: Boolean = false,
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): Result<SmotrimEpisodesPage> = withContext(Dispatchers.IO) {
         runCatching {
@@ -589,8 +779,8 @@ class SmotrimPlatformRepository(
                 put("page", JsonPrimitive(page.coerceAtLeast(1)))
             }
             val raw = executeGraphQlSync(
-                operationName = OP_EPISODES_QUERY,
-                query = QUERY_BRAND_EPISODES,
+                operationName = if (ascendingOrder) OP_EPISODES_ASC_QUERY else OP_EPISODES_QUERY,
+                query = if (ascendingOrder) QUERY_BRAND_EPISODES_ASC else QUERY_BRAND_EPISODES,
                 variablesObj = vars,
             )
             parseEpisodesQueryJson(raw, zoneId = zoneId)
@@ -810,6 +1000,7 @@ class SmotrimPlatformRepository(
         const val OP_SEARCH_FLOORS = "SearchFloors"
         const val OP_EPISODES_SEARCH = "EpisodesSearchQuery"
         const val OP_EPISODES_QUERY = "EpisodesQuery"
+        const val OP_EPISODES_ASC_QUERY = "EpisodesAscQuery"
         const val OP_POPULAR_BRANDS = "PopularBrandsOfWeek"
         const val OP_CATALOG_BRANDS = "CatalogBrandsQuery"
         const val OP_CINEMA_CATALOG_FILTER = "CinemaCatalogFilterQuery"
@@ -1104,6 +1295,10 @@ class SmotrimPlatformRepository(
               }
             }
         """.trimIndent()
+
+        val QUERY_BRAND_EPISODES_ASC = QUERY_BRAND_EPISODES
+            .replace("query EpisodesQuery(", "query EpisodesAscQuery(")
+            .replace("order: DESC", "order: ASC")
 
         val QUERY_SEARCH_EPISODES = """
             query EpisodesSearchQuery(${'$'}query: String, ${'$'}first: Int = 40, ${'$'}page: Int = 1) {

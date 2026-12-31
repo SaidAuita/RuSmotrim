@@ -252,6 +252,7 @@ fun SmotrimBrandCardView(
                     )
                 }
                 if (brand.episodesCount > 0) {
+                    val countSuffix = if (brand.isAudioBookOrPlay && brand.episodesCount > 1) "гл." else "вып."
                     Surface(
                         color = Color(0xCC0B111E),
                         shape = RoundedCornerShape(6.dp),
@@ -260,7 +261,7 @@ fun SmotrimBrandCardView(
                             .padding(6.dp),
                     ) {
                         Text(
-                            text = "${brand.episodesCount} вып.",
+                            text = "${brand.episodesCount} $countSuffix",
                             color = Color.White,
                             fontSize = 10.sp,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -278,6 +279,18 @@ fun SmotrimBrandCardView(
                     minLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val narrator = brand.narratorLabel
+                if (narrator.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "🎙 $narrator",
+                        color = SmotrimGold,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Spacer(Modifier.height(3.dp))
                 val metaParts = buildList {
                     if (brand.yearLabel.isNotBlank()) add(brand.yearLabel)

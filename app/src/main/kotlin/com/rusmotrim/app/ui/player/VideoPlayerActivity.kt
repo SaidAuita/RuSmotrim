@@ -268,6 +268,14 @@ class VideoPlayerActivity : AppCompatActivity() {
         player.addListener(
             object : Player.Listener {
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                        session?.items?.getOrNull(currentIdx)?.let { finishedItem ->
+                            if (!finishedItem.isLive) {
+                                val fullDur = (finishedItem.durationSec.coerceAtLeast(1)) * 1000L
+                                VideoPlaybackBridge.onSaveProgress?.invoke(finishedItem, fullDur, fullDur)
+                            }
+                        }
+                    }
                     currentIdx = player.currentMediaItemIndex
                     updateHeaderText()
                 }
@@ -352,7 +360,11 @@ class VideoPlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         saveCurrentProgress()
-        exoPlayer?.pause()
+        val curItem = session?.items?.getOrNull(currentIdx)
+        // Allow audiobooks, radio plays, podcasts and live radio to continue playing when phone screen is turned off!
+        if (isFinishing || curItem?.isAudio != true) {
+            exoPlayer?.pause()
+        }
         super.onStop()
     }
 

@@ -31,7 +31,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
@@ -66,7 +68,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
+import com.rusmotrim.app.data.model.EpisodeSortOrder
 import com.rusmotrim.app.data.model.LocalDownloadRecord
+import com.rusmotrim.app.data.model.LocalDownloadStatus
 import com.rusmotrim.app.data.model.PersonFilmographyTab
 import com.rusmotrim.app.data.model.SmotrimBrandCard
 import com.rusmotrim.app.data.model.SmotrimEpisodeCard
@@ -109,6 +113,8 @@ fun BrandDetailOverlayScreen(
     onToggleFavorite: (SmotrimBrandCard) -> Unit,
     onSelectSeason: (Int?) -> Unit,
     onEpisodeSearchChange: (String) -> Unit,
+    onToggleEpisodeSortOrder: () -> Unit = {},
+    onDownloadAllAudioChapters: () -> Unit = {},
     onLoadMoreEpisodes: () -> Unit,
     onPlayEpisode: (SmotrimEpisodeCard) -> Unit,
     onDownloadEpisode: (SmotrimEpisodeCard) -> Unit,
@@ -122,7 +128,32 @@ fun BrandDetailOverlayScreen(
     val isDesktop = LocalIsDesktopApp.current
     val card = state.detail?.card ?: state.fallbackCard
     val isFav = card != null && ("brand:${card.brandId}" in favoriteKeys)
-    val firstPlayable = remember(state.episodes) { state.episodes.firstOrNull { it.hasPlayableMedia } }
+    val playableEpisodes = remember(state.episodes) { state.episodes.filter { it.hasPlayableMedia } }
+    val audioOnlyEpisodes = remember(state.episodes) { state.episodes.filter { !it.hasVideoVod && it.hasAudioVod } }
+    // Smart resume target: if user already started or finished earlier chapters, jump to the first uncompleted chapter (or chapter with progress)!
+    val resumeTargetEpisode = remember(playableEpisodes, watchHistoryById) {
+        val inProgress = playableEpisodes.firstOrNull { ep ->
+            val rec = ep.watchWorkId?.let(watchHistoryById::get)
+            rec != null && !rec.isCompleted && rec.positionMs > 3_000L
+        }
+        if (inProgress != null) {
+            inProgress
+        } else {
+            val anyWatched = playableEpisodes.any { ep -> ep.watchWorkId?.let(watchHistoryById::get) != null }
+            if (anyWatched) {
+                playableEpisodes.firstOrNull { ep -> ep.watchWorkId?.let(watchHistoryById::get)?.isCompleted != true }
+                    ?: playableEpisodes.firstOrNull()
+            } else {
+                playableEpisodes.firstOrNull()
+            }
+        }
+    }
+    val firstPlayable = resumeTargetEpisode ?: playableEpisodes.firstOrNull()
+    val savedAudioChaptersCount = remember(audioOnlyEpisodes, downloadsByWorkId) {
+        audioOnlyEpisodes.count { ep ->
+            ep.watchWorkId?.let(downloadsByWorkId::get)?.status == LocalDownloadStatus.COMPLETED
+        }
+    }
     val detailListState = rememberLazyListState()
     var isSimilarExpanded by rememberSaveable(state.brandId) { mutableStateOf(false) }
     var isPersonsExpanded by rememberSaveable(state.brandId) { mutableStateOf(false) }
@@ -274,6 +305,15 @@ fun BrandDetailOverlayScreen(
                                         }
                                     }
 
+                                    if (card.narratorLabel.isNotBlank()) {
+                                        Text(
+                                            text = "🎙 Чтец / Исполнитель: ${card.narratorLabel}",
+                                            color = SmotrimGold,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp,
+                                        )
+                                    }
+
                                     val metaLine = buildList {
                                         if (card.yearLabel.isNotBlank()) add(card.yearLabel)
                                         state.detail?.countries?.map(::normalizeCountryNameRu)?.filter { it.isNotBlank() }?.distinct()
@@ -299,9 +339,20 @@ fun BrandDetailOverlayScreen(
                                     if (firstPlayable != null) {
                                         Spacer(Modifier.height(2.dp))
                                         val firstWId = firstPlayable.watchWorkId
-                                        Row(
+                                        val firstProg = firstWId?.let(watchHistoryById::get)
+                                        val resumeIdx = playableEpisodes.indexOfFirst { it.episodeId == firstPlayable.episodeId }
+                                        val playBtnLabel = when {
+                                            card.isAudioProject && playableEpisodes.size == 1 -> "Слушать"
+                                            card.isAudioBookOrPlay && (firstProg != null || resumeIdx > 0) ->
+                                                "Продолжить (гл. ${resumeIdx + 1})"
+                                            card.isAudioBookOrPlay -> "Слушать с 1-й главы"
+                                            card.isAudioProject -> "Слушать выпуск"
+                                            state.episodes.size == 1 -> "Архив"
+                                            else -> "Смотреть выпуск"
+                                        }
+                                        FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
                                             Button(
                                                 onClick = { onPlayEpisode(firstPlayable) },
@@ -311,12 +362,40 @@ fun BrandDetailOverlayScreen(
                                             ) {
                                                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(4.dp))
-                                                Text(if (state.episodes.size == 1) "Архив" else "Смотреть выпуск")
+                                                Text(playBtnLabel)
                                             }
-                                            DownloadActionChip(
-                                                downloadRecord = firstWId?.let(downloadsByWorkId::get),
-                                                onClick = { onDownloadEpisode(firstPlayable) },
-                                            )
+                                            if (audioOnlyEpisodes.size >= 2) {
+                                                val allSaved = savedAudioChaptersCount >= audioOnlyEpisodes.size
+                                                OutlinedButton(
+                                                    onClick = onDownloadAllAudioChapters,
+                                                    enabled = !state.isBatchDownloadingAll && !allSaved,
+                                                    modifier = Modifier.tvFocusHighlight(RoundedCornerShape(20.dp)),
+                                                ) {
+                                                    Icon(
+                                                        Icons.Filled.Download,
+                                                        contentDescription = null,
+                                                        tint = SmotrimCyan,
+                                                        modifier = Modifier.size(17.dp),
+                                                    )
+                                                    Spacer(Modifier.width(5.dp))
+                                                    Text(
+                                                        text = when {
+                                                            allSaved -> "Все главы сохранены (${audioOnlyEpisodes.size})"
+                                                            state.isBatchDownloadingAll -> "Добавляю главы…"
+                                                            savedAudioChaptersCount > 0 ->
+                                                                "Скачать все в MP3 ($savedAudioChaptersCount/${state.totalEpisodes.coerceAtLeast(audioOnlyEpisodes.size)})"
+                                                            else ->
+                                                                "Скачать все главы в MP3 (${state.totalEpisodes.coerceAtLeast(audioOnlyEpisodes.size)})"
+                                                        },
+                                                        fontSize = 12.5.sp,
+                                                    )
+                                                }
+                                            } else {
+                                                DownloadActionChip(
+                                                    downloadRecord = firstWId?.let(downloadsByWorkId::get),
+                                                    onClick = { onDownloadEpisode(firstPlayable) },
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -488,7 +567,7 @@ fun BrandDetailOverlayScreen(
                     }
                 }
 
-                // Episodes Header + Inline Episode Search
+                // Episodes Header + Sort Order Toggle (С 1-й главы ↑ / Новые ↓) + Inline Episode Search
                 item(key = "episodes_header") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
@@ -496,11 +575,44 @@ fun BrandDetailOverlayScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            val sectionHeader = if (card?.isAudioBookOrPlay == true) "Главы и части" else "Выпуски и серии"
                             Text(
-                                text = "Выпуски и серии" + if (state.totalEpisodes > 0) " (${state.totalEpisodes})" else "",
+                                text = sectionHeader + if (state.totalEpisodes > 0) " (${state.totalEpisodes})" else "",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
+                                modifier = Modifier.weight(1f),
                             )
+                            if (state.totalEpisodes > 1 || state.episodes.size > 1) {
+                                Surface(
+                                    modifier = Modifier
+                                        .tvFocusHighlight(RoundedCornerShape(10.dp))
+                                        .clickable(onClick = onToggleEpisodeSortOrder),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = SmotrimSurfaceDark,
+                                    border = BorderStroke(1.dp, Color(0xFF2A3954)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.Sort,
+                                            contentDescription = null,
+                                            tint = SmotrimGold,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                        Text(
+                                            text = state.episodeSortOrder.shortRu,
+                                            color = SmotrimCyan,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
                         }
                         if (state.totalEpisodes > 6 || state.episodeSearchQuery.isNotEmpty()) {
                             Row(
@@ -801,24 +913,31 @@ fun PersonDetailOverlayScreen(
                     item(key = "person_brands") {
                         var selectedFilmographyTab by remember(person.personId) { mutableStateOf(PersonFilmographyTab.ALL) }
                         val moviesAndSeries = remember(person.brands) {
-                            person.brands.filter { (it.isMovieOrSeries || it.isCartoon) && !it.isSpectacle && !it.isDocumentary }
+                            person.brands.filter { (it.isMovieOrSeries || it.isCartoon) && !it.isSpectacle && !it.isDocumentary && !it.isAudioProject }
                         }
                         val spectacles = remember(person.brands) {
-                            person.brands.filter { it.isSpectacle }
+                            person.brands.filter { it.isSpectacle && !it.isAudioProject }
+                        }
+                        val phonotekaWorks = remember(person.brands) {
+                            person.brands.filter { it.isAudioProject || it.isAudioBookOrPlay }
                         }
                         val docsAndPrograms = remember(person.brands) {
-                            person.brands.filter { it.isDocumentary || (!it.isMovieOrSeries && !it.isSpectacle && !it.isCartoon) }
+                            person.brands.filter {
+                                !it.isAudioProject && !it.isAudioBookOrPlay &&
+                                    (it.isDocumentary || (!it.isMovieOrSeries && !it.isSpectacle && !it.isCartoon))
+                            }
                         }
                         val activeList = when (selectedFilmographyTab) {
                             PersonFilmographyTab.ALL -> person.brands
                             PersonFilmographyTab.MOVIES_AND_SERIES -> moviesAndSeries
                             PersonFilmographyTab.SPECTACLES -> spectacles
+                            PersonFilmographyTab.PHONOTEKA -> phonotekaWorks
                             PersonFilmographyTab.DOCS_AND_PROGRAMS -> docsAndPrograms
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
-                                text = "Фильмография и передачи на «Смотрим» (${person.brands.size})",
+                                text = "Фильмография, фонотека и передачи (${person.brands.size})",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
                             )
@@ -850,6 +969,16 @@ fun PersonDetailOverlayScreen(
                                             selected = selectedFilmographyTab == PersonFilmographyTab.SPECTACLES,
                                             onClick = { selectedFilmographyTab = PersonFilmographyTab.SPECTACLES },
                                             label = { Text("Спектакли (${spectacles.size})") },
+                                            modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
+                                        )
+                                    }
+                                }
+                                if (phonotekaWorks.isNotEmpty()) {
+                                    item(key = "pft_phonoteka") {
+                                        FilterChip(
+                                            selected = selectedFilmographyTab == PersonFilmographyTab.PHONOTEKA,
+                                            onClick = { selectedFilmographyTab = PersonFilmographyTab.PHONOTEKA },
+                                            label = { Text("Фонотека (${phonotekaWorks.size})") },
                                             modifier = Modifier.tvFocusHighlight(RoundedCornerShape(10.dp)),
                                         )
                                     }

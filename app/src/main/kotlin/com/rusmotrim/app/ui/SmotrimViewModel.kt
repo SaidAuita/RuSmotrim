@@ -20,10 +20,17 @@ import com.rusmotrim.app.data.model.CinemaRatingFilter
 import com.rusmotrim.app.data.model.CinemaSortMode
 import com.rusmotrim.app.data.model.CinemaViewMode
 import com.rusmotrim.app.data.model.CustomRemoteColorBindings
+import com.rusmotrim.app.data.model.EpisodeSortOrder
 import com.rusmotrim.app.data.model.FavoriteKind
 import com.rusmotrim.app.data.model.FavoriteRecord
 import com.rusmotrim.app.data.model.LocalDownloadRecord
 import com.rusmotrim.app.data.model.LocalDownloadStatus
+import com.rusmotrim.app.data.model.PhonotekaChaptersFilter
+import com.rusmotrim.app.data.model.PhonotekaCuratedShelf
+import com.rusmotrim.app.data.model.PhonotekaEraPreset
+import com.rusmotrim.app.data.model.PhonotekaFormatTab
+import com.rusmotrim.app.data.model.PhonotekaSortMode
+import com.rusmotrim.app.data.model.PhonotekaStationFilter
 import com.rusmotrim.app.data.model.PlayableMediaItem
 import com.rusmotrim.app.data.model.PlaybackSession
 import com.rusmotrim.app.data.model.PlayerPreferenceMode
@@ -234,6 +241,132 @@ data class CinemaUiState(
     }
 }
 
+data class PhonotekaUiState(
+    val selectedTab: PhonotekaFormatTab = PhonotekaFormatTab.COLLECTIONS,
+    val openedCuratedShelf: PhonotekaCuratedShelf? = null,
+    val viewMode: CinemaViewMode = CinemaViewMode.POSTER_GRID,
+    val sortMode: PhonotekaSortMode = PhonotekaSortMode.POPULAR,
+    val eraPreset: PhonotekaEraPreset = PhonotekaEraPreset.ALL,
+    val stationFilter: PhonotekaStationFilter = PhonotekaStationFilter.ALL,
+    val chaptersFilter: PhonotekaChaptersFilter = PhonotekaChaptersFilter.ALL,
+    val narratorQueryFilter: String = "",
+    val freeOnly: Boolean = true,
+    val inlineQuery: String = "",
+    val isFiltersExpanded: Boolean = false,
+    val activeFilterUrl: String = "/audiobooks",
+    val nextPageUrl: String? = null,
+    val hasMorePages: Boolean = false,
+    val totalServerCount: Int = 0,
+    val facets: List<CinemaFacetGroup> = emptyList(),
+    val localGenreFilter: String = "",
+    val localCountryFilter: String = "",
+    val curatedShelves: List<PhonotekaCuratedShelf> = emptyList(),
+    val rawBrands: List<SmotrimBrandCard> = emptyList(),
+    val isLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val errorMessage: String = "",
+) {
+    val isLocalFacetTab: Boolean
+        get() = selectedTab == PhonotekaFormatTab.RADIO_PLAYS ||
+            selectedTab == PhonotekaFormatTab.RADIO_CYCLES ||
+            openedCuratedShelf?.id == "phono_great_actors"
+
+    fun isBaseTabDefaultOption(groupKey: String, option: CinemaFacetOption): Boolean {
+        if (selectedTab == PhonotekaFormatTab.LITERATURE &&
+            groupKey == "genres" &&
+            (option.url.contains("genre=literature", ignoreCase = true) || option.name.equals("Литература", ignoreCase = true))
+        ) {
+            return true
+        }
+        val shelfUrl = openedCuratedShelf?.targetFilterUrl
+        if (!shelfUrl.isNullOrBlank() && option.url == shelfUrl) {
+            return true
+        }
+        return false
+    }
+
+    val activeFiltersCount: Int
+        get() {
+            var count = 0
+            val defaultEra = openedCuratedShelf?.targetEra ?: PhonotekaEraPreset.ALL
+            if (eraPreset != defaultEra) count++
+            if (stationFilter != PhonotekaStationFilter.ALL) count++
+            if (chaptersFilter != PhonotekaChaptersFilter.ALL) count++
+            if (narratorQueryFilter.isNotBlank()) count++
+            if (!freeOnly) count++
+            if (inlineQuery.isNotBlank()) count++
+            if (isLocalFacetTab) {
+                if (localGenreFilter.isNotBlank()) count++
+                if (localCountryFilter.isNotBlank()) count++
+            } else {
+                count += facets.count { grp ->
+                    if (grp.key == "subscription") return@count false
+                    val selIdx = grp.options.indexOfFirst { it.isSelected }
+                    val selOpt = grp.options.getOrNull(selIdx) ?: return@count false
+                    if (selIdx <= 0 || isBaseTabDefaultOption(grp.key, selOpt)) return@count false
+                    if (grp.key == "country" && selOpt.name.equals("СССР", ignoreCase = true) && eraPreset.preferUssrSlug) {
+                        return@count false
+                    }
+                    true
+                }
+            }
+            return count
+        }
+
+    fun displayedBrands(): List<SmotrimBrandCard> {
+        val q = inlineQuery.trim().lowercase()
+        val narratorQ = narratorQueryFilter.trim().lowercase()
+        val filtered = rawBrands.filter { b ->
+            if (freeOnly && !b.isFreeContent) return@filter false
+            if (!eraPreset.matchesYear(b.yearFrom, b.yearTo)) return@filter false
+            if (!stationFilter.matches(b)) return@filter false
+            if (!chaptersFilter.matches(b.episodesCount)) return@filter false
+            if (narratorQ.isNotEmpty()) {
+                val matchesNarrator = b.title.lowercase().contains(narratorQ) ||
+                    b.narratorLabel.lowercase().contains(narratorQ) ||
+                    b.description.lowercase().contains(narratorQ)
+                if (!matchesNarrator) return@filter false
+            }
+            if (isLocalFacetTab) {
+                if (localGenreFilter.isNotBlank() && b.genres.none { it.equals(localGenreFilter, ignoreCase = true) }) {
+                    return@filter false
+                }
+                if (localCountryFilter.isNotBlank() &&
+                    !b.compactCountriesLabel.contains(localCountryFilter, ignoreCase = true)
+                ) {
+                    return@filter false
+                }
+            }
+            if (q.isNotEmpty()) {
+                val hay = buildString {
+                    append(b.title).append(' ')
+                    append(b.narratorLabel).append(' ')
+                    append(b.description).append(' ')
+                    append(b.genres.joinToString(" ")).append(' ')
+                    append(b.channels.joinToString(" ") { it.title }).append(' ')
+                    append(b.compactCountriesLabel)
+                }.lowercase()
+                if (!q.split(Regex("\\s+")).all { hay.contains(it) }) return@filter false
+            }
+            true
+        }
+
+        return when (sortMode) {
+            PhonotekaSortMode.POPULAR -> filtered
+            PhonotekaSortMode.YEAR_ASC -> filtered.sortedWith(
+                compareBy<SmotrimBrandCard> { if (it.yearFrom > 0) it.yearFrom else Int.MAX_VALUE }
+                    .thenByDescending { it.episodesCount },
+            )
+            PhonotekaSortMode.YEAR_DESC -> filtered.sortedWith(
+                compareByDescending<SmotrimBrandCard> { if (it.yearFrom > 0) it.yearFrom else -1 }
+                    .thenByDescending { it.episodesCount },
+            )
+            PhonotekaSortMode.CHAPTERS_DESC -> filtered.sortedByDescending { it.episodesCount }
+            PhonotekaSortMode.TITLE_ASC -> filtered.sortedBy { it.title.lowercase() }
+        }
+    }
+}
+
 enum class ChannelContentSubMode(val titleRu: String) {
     SCHEDULE("Программа (12 дн.)"),
     LATEST_RECORDINGS("Свежие записи"),
@@ -260,12 +393,14 @@ data class BrandDetailUiState(
     val detail: SmotrimBrandDetail? = null,
     val selectedSeasonId: Int? = null,
     val episodeSearchQuery: String = "",
+    val episodeSortOrder: EpisodeSortOrder = EpisodeSortOrder.NEWEST_FIRST,
     val episodes: List<SmotrimEpisodeCard> = emptyList(),
     val currentPage: Int = 1,
     val hasMoreEpisodes: Boolean = false,
     val totalEpisodes: Int = 0,
     val isLoadingDetail: Boolean = false,
     val isLoadingEpisodes: Boolean = false,
+    val isBatchDownloadingAll: Boolean = false,
     val errorMessage: String = "",
 )
 
@@ -337,6 +472,9 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
     private val _cinemaState = MutableStateFlow(CinemaUiState())
     val cinemaState: StateFlow<CinemaUiState> = _cinemaState.asStateFlow()
 
+    private val _phonotekaState = MutableStateFlow(PhonotekaUiState())
+    val phonotekaState: StateFlow<PhonotekaUiState> = _phonotekaState.asStateFlow()
+
     private val _tvState = MutableStateFlow(LiveTvAndEpgUiState())
     val tvState: StateFlow<LiveTvAndEpgUiState> = _tvState.asStateFlow()
 
@@ -372,6 +510,7 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
     private var searchDebounceJob: Job? = null
     private var episodeSearchJob: Job? = null
     private var cinemaLoadJob: Job? = null
+    private var phonotekaLoadJob: Job? = null
     private var dunePollJob: Job? = null
 
     init {
@@ -379,6 +518,7 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
         refreshHomeShelves(silentIfCached = true)
         loadCatalogCategory(SmotrimBrandCategory.PROGRAMS)
         loadCinemaCuratedShelves()
+        loadPhonotekaCuratedShelves()
         viewModelScope.launch {
             val snap = settingsRepo.getSnapshot()
             refreshChannelsList()
@@ -1007,6 +1147,474 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // --- Phonoteka («Фонотека»: Подборки • Аудиокниги • Радиоспектакли • Литература • Подкасты • Радиоциклы) ---
+
+    fun loadPhonotekaCuratedShelves(forceReload: Boolean = false) {
+        val cur = _phonotekaState.value
+        if (!forceReload && cur.curatedShelves.isNotEmpty()) return
+        if (cur.selectedTab == PhonotekaFormatTab.COLLECTIONS) {
+            _phonotekaState.update { it.copy(isLoading = true, errorMessage = "") }
+        }
+        viewModelScope.launch {
+            val hideReg = settingsFlow.value.hideRegionalContent
+            api.fetchPhonotekaCuratedShelves(freeOnly = cur.freeOnly, hideRegional = hideReg)
+                .onSuccess { shelves ->
+                    _phonotekaState.update {
+                        it.copy(
+                            curatedShelves = shelves,
+                            isLoading = if (it.selectedTab == PhonotekaFormatTab.COLLECTIONS) false else it.isLoading,
+                            errorMessage = if (it.selectedTab == PhonotekaFormatTab.COLLECTIONS) "" else it.errorMessage,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    if (_phonotekaState.value.selectedTab == PhonotekaFormatTab.COLLECTIONS) {
+                        _phonotekaState.update {
+                            it.copy(isLoading = false, errorMessage = err.message ?: "Ошибка загрузки подборок Фонотеки")
+                        }
+                    }
+                }
+        }
+    }
+
+    fun selectPhonotekaTab(
+        tab: PhonotekaFormatTab,
+        overrideFilterUrl: String? = null,
+        overrideEra: PhonotekaEraPreset? = null,
+        openedShelf: PhonotekaCuratedShelf? = null,
+    ) {
+        phonotekaLoadJob?.cancel()
+        if (tab == PhonotekaFormatTab.COLLECTIONS) {
+            _phonotekaState.update {
+                it.copy(
+                    selectedTab = PhonotekaFormatTab.COLLECTIONS,
+                    openedCuratedShelf = null,
+                    isFiltersExpanded = false,
+                    errorMessage = "",
+                )
+            }
+            loadPhonotekaCuratedShelves(forceReload = _phonotekaState.value.curatedShelves.isEmpty())
+            return
+        }
+
+        val targetEra = overrideEra ?: PhonotekaEraPreset.ALL
+        val baseUrl = overrideFilterUrl ?: tab.baseCatalogUrl.orEmpty()
+        _phonotekaState.update {
+            it.copy(
+                selectedTab = tab,
+                openedCuratedShelf = openedShelf,
+                eraPreset = targetEra,
+                stationFilter = PhonotekaStationFilter.ALL,
+                chaptersFilter = PhonotekaChaptersFilter.ALL,
+                narratorQueryFilter = "",
+                activeFilterUrl = baseUrl,
+                localGenreFilter = "",
+                localCountryFilter = "",
+                inlineQuery = "",
+                rawBrands = openedShelf?.brands.orEmpty(),
+                facets = emptyList(),
+                nextPageUrl = null,
+                hasMorePages = false,
+                totalServerCount = openedShelf?.brands?.size ?: 0,
+                isLoading = openedShelf?.id != "phono_great_actors",
+                isLoadingMore = false,
+                errorMessage = "",
+            )
+        }
+        when {
+            openedShelf?.id == "phono_great_actors" -> {
+                populateLocalPhonotekaFacets(openedShelf.brands)
+            }
+            tab == PhonotekaFormatTab.RADIO_PLAYS -> loadPhonotekaRadioPlaysInternal()
+            tab == PhonotekaFormatTab.RADIO_CYCLES -> loadPhonotekaRadioCyclesInternal(page = 1)
+            else -> {
+                val effectiveUrl = if (targetEra.preferUssrSlug && overrideFilterUrl == null && baseUrl == "/audiobooks") {
+                    "/audiobooks?filter&country=su"
+                } else {
+                    baseUrl
+                }
+                loadPhonotekaFacetUrlInternal(effectiveUrl, ensureMinDisplayed = 20)
+            }
+        }
+    }
+
+    fun openPhonotekaShelf(shelf: PhonotekaCuratedShelf) {
+        selectPhonotekaTab(
+            tab = shelf.targetTab,
+            overrideFilterUrl = shelf.targetFilterUrl,
+            overrideEra = shelf.targetEra,
+            openedShelf = shelf,
+        )
+    }
+
+    fun closeOpenedPhonotekaShelf(): Boolean {
+        if (_phonotekaState.value.openedCuratedShelf == null) return false
+        selectPhonotekaTab(PhonotekaFormatTab.COLLECTIONS)
+        return true
+    }
+
+    fun selectPhonotekaFacetOption(groupKey: String, option: CinemaFacetOption) {
+        val cur = _phonotekaState.value
+        if (cur.isLocalFacetTab) {
+            when (groupKey) {
+                "genres" -> _phonotekaState.update {
+                    it.copy(localGenreFilter = if (option.url == "all") "" else option.name)
+                }
+                "country" -> _phonotekaState.update {
+                    it.copy(localCountryFilter = if (option.url == "all") "" else option.name)
+                }
+            }
+            return
+        }
+        val nextEra = if (groupKey == "year") PhonotekaEraPreset.ALL else cur.eraPreset
+        _phonotekaState.update {
+            it.copy(
+                eraPreset = nextEra,
+                activeFilterUrl = option.url,
+                isLoading = true,
+                rawBrands = emptyList(),
+                errorMessage = "",
+            )
+        }
+        loadPhonotekaFacetUrlInternal(option.url, ensureMinDisplayed = 16)
+    }
+
+    fun selectPhonotekaEraPreset(era: PhonotekaEraPreset) {
+        val cur = _phonotekaState.value
+        if (cur.selectedTab == PhonotekaFormatTab.COLLECTIONS) {
+            selectPhonotekaTab(
+                tab = PhonotekaFormatTab.AUDIOBOOKS,
+                overrideFilterUrl = if (era.preferUssrSlug) "/audiobooks?filter&country=su" else "/audiobooks",
+                overrideEra = era,
+            )
+            return
+        }
+        _phonotekaState.update { it.copy(eraPreset = era) }
+        if (cur.isLocalFacetTab) return
+
+        val countryGroup = cur.facets.firstOrNull { it.key == "country" }
+        val ussrOption = countryGroup?.options?.firstOrNull { it.name.equals("СССР", ignoreCase = true) }
+        val allCountriesOption = countryGroup?.options?.firstOrNull()
+        val isUssrSelectedNow = countryGroup?.selectedOption?.name?.equals("СССР", ignoreCase = true) == true
+
+        when {
+            era.preferUssrSlug && ussrOption != null && !isUssrSelectedNow -> {
+                _phonotekaState.update { it.copy(activeFilterUrl = ussrOption.url, isLoading = true, rawBrands = emptyList()) }
+                loadPhonotekaFacetUrlInternal(ussrOption.url, ensureMinDisplayed = 16)
+            }
+            !era.preferUssrSlug && isUssrSelectedNow && allCountriesOption != null -> {
+                _phonotekaState.update { it.copy(activeFilterUrl = allCountriesOption.url, isLoading = true, rawBrands = emptyList()) }
+                loadPhonotekaFacetUrlInternal(allCountriesOption.url, ensureMinDisplayed = 16)
+            }
+            else -> topUpPhonotekaPagesIfSparse(minDisplayed = 16)
+        }
+    }
+
+    fun selectPhonotekaStationFilter(filter: PhonotekaStationFilter) {
+        val cur = _phonotekaState.value
+        if (cur.selectedTab == PhonotekaFormatTab.COLLECTIONS) {
+            _phonotekaState.update { it.copy(stationFilter = filter) }
+            selectPhonotekaTab(PhonotekaFormatTab.AUDIOBOOKS)
+            return
+        }
+        _phonotekaState.update { it.copy(stationFilter = filter) }
+        if (filter != PhonotekaStationFilter.ALL) {
+            topUpPhonotekaPagesIfSparse(minDisplayed = 14)
+        }
+    }
+
+    fun selectPhonotekaChaptersFilter(filter: PhonotekaChaptersFilter) {
+        _phonotekaState.update { it.copy(chaptersFilter = filter) }
+        if (filter != PhonotekaChaptersFilter.ALL) {
+            topUpPhonotekaPagesIfSparse(minDisplayed = 14)
+        }
+    }
+
+    fun selectPhonotekaNarratorFilter(narratorTag: String) {
+        val next = if (_phonotekaState.value.narratorQueryFilter.equals(narratorTag, ignoreCase = true)) "" else narratorTag
+        _phonotekaState.update { it.copy(narratorQueryFilter = next) }
+        if (next.isNotBlank()) {
+            topUpPhonotekaPagesIfSparse(minDisplayed = 10)
+        }
+    }
+
+    fun setPhonotekaFreeOnly(freeOnly: Boolean) {
+        _phonotekaState.update { it.copy(freeOnly = freeOnly) }
+        val cur = _phonotekaState.value
+        when {
+            cur.selectedTab == PhonotekaFormatTab.COLLECTIONS -> loadPhonotekaCuratedShelves(forceReload = true)
+            cur.selectedTab == PhonotekaFormatTab.RADIO_PLAYS -> loadPhonotekaRadioPlaysInternal()
+            cur.isLocalFacetTab -> Unit
+            else -> {
+                _phonotekaState.update { it.copy(isLoading = true, rawBrands = emptyList()) }
+                loadPhonotekaFacetUrlInternal(cur.activeFilterUrl, ensureMinDisplayed = 16)
+            }
+        }
+    }
+
+    fun updatePhonotekaInlineQuery(query: String) {
+        _phonotekaState.update { it.copy(inlineQuery = query) }
+    }
+
+    fun selectPhonotekaSortMode(mode: PhonotekaSortMode) {
+        _phonotekaState.update { it.copy(sortMode = mode) }
+    }
+
+    fun cyclePhonotekaSortMode() {
+        val cur = _phonotekaState.value
+        if (cur.selectedTab == PhonotekaFormatTab.COLLECTIONS) {
+            _phonotekaState.update { it.copy(sortMode = PhonotekaSortMode.YEAR_ASC) }
+            selectPhonotekaTab(PhonotekaFormatTab.AUDIOBOOKS)
+            postMessage("Фонотека • Сортировка: ${PhonotekaSortMode.YEAR_ASC.shortRu}")
+            return
+        }
+        val all = PhonotekaSortMode.entries
+        val next = all[(all.indexOf(cur.sortMode) + 1) % all.size]
+        _phonotekaState.update { it.copy(sortMode = next) }
+        postMessage("Сортировка Фонотеки: ${next.labelRu}")
+    }
+
+    fun cyclePhonotekaViewMode() {
+        val cur = _phonotekaState.value
+        if (cur.selectedTab == PhonotekaFormatTab.COLLECTIONS) {
+            selectPhonotekaTab(PhonotekaFormatTab.AUDIOBOOKS)
+            postMessage("Фонотека • Аудиокниги (${cur.viewMode.labelRu})")
+            return
+        }
+        val next = if (cur.viewMode == CinemaViewMode.POSTER_GRID) {
+            CinemaViewMode.DETAILED_LIST
+        } else {
+            CinemaViewMode.POSTER_GRID
+        }
+        _phonotekaState.update { it.copy(viewMode = next) }
+        postMessage("Вид Фонотеки: ${next.labelRu}")
+    }
+
+    fun togglePhonotekaFiltersPanel() {
+        val cur = _phonotekaState.value
+        if (cur.selectedTab == PhonotekaFormatTab.COLLECTIONS) {
+            _phonotekaState.update { it.copy(isFiltersExpanded = true) }
+            selectPhonotekaTab(PhonotekaFormatTab.AUDIOBOOKS)
+            return
+        }
+        _phonotekaState.update { it.copy(isFiltersExpanded = !it.isFiltersExpanded) }
+    }
+
+    fun resetPhonotekaFilters() {
+        val cur = _phonotekaState.value
+        val shelf = cur.openedCuratedShelf
+        val tab = cur.selectedTab
+        if (shelf != null) {
+            openPhonotekaShelf(shelf)
+            postMessage("Фильтры подборки Фонотеки сброшены")
+            return
+        }
+        _phonotekaState.update {
+            it.copy(
+                eraPreset = PhonotekaEraPreset.ALL,
+                stationFilter = PhonotekaStationFilter.ALL,
+                chaptersFilter = PhonotekaChaptersFilter.ALL,
+                narratorQueryFilter = "",
+                freeOnly = true,
+                inlineQuery = "",
+                localGenreFilter = "",
+                localCountryFilter = "",
+            )
+        }
+        if (tab != PhonotekaFormatTab.COLLECTIONS) {
+            selectPhonotekaTab(tab)
+        }
+        postMessage("Фильтры Фонотеки сброшены")
+    }
+
+    private fun populateLocalPhonotekaFacets(list: List<SmotrimBrandCard>, hasMore: Boolean = false, nextUrl: String? = null) {
+        val genreCounts = list.flatMap { it.genres }.groupingBy { it }.eachCount()
+            .entries.sortedByDescending { it.value }.map { it.key }
+        val countries = list.map { it.compactCountriesLabel }
+            .flatMap { it.split(",") }
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        val dynamicFacets = buildList {
+            if (genreCounts.isNotEmpty()) {
+                add(
+                    CinemaFacetGroup(
+                        key = "genres",
+                        placeholder = "Все жанры",
+                        options = listOf(CinemaFacetOption("Все жанры", "all", isSelected = true)) +
+                            genreCounts.map { g -> CinemaFacetOption(g, g, isSelected = false) },
+                    ),
+                )
+            }
+            if (countries.isNotEmpty()) {
+                add(
+                    CinemaFacetGroup(
+                        key = "country",
+                        placeholder = "Страна / Фонд",
+                        options = listOf(CinemaFacetOption("Все страны", "all", isSelected = true)) +
+                            countries.map { c -> CinemaFacetOption(c, c, isSelected = false) },
+                    ),
+                )
+            }
+        }
+        _phonotekaState.update {
+            it.copy(
+                isLoading = false,
+                isLoadingMore = false,
+                rawBrands = list,
+                totalServerCount = list.size.coerceAtLeast(it.totalServerCount),
+                facets = dynamicFacets,
+                hasMorePages = hasMore,
+                nextPageUrl = nextUrl,
+                errorMessage = "",
+            )
+        }
+    }
+
+    private fun loadPhonotekaRadioPlaysInternal() {
+        phonotekaLoadJob = viewModelScope.launch {
+            val hideReg = settingsFlow.value.hideRegionalContent
+            api.fetchAllAudioSpectaclesCatalog(freeOnly = _phonotekaState.value.freeOnly, hideRegional = hideReg)
+                .onSuccess { list ->
+                    populateLocalPhonotekaFacets(list)
+                }
+                .onFailure { err ->
+                    _phonotekaState.update {
+                        it.copy(isLoading = false, errorMessage = err.message ?: "Не удалось загрузить радиоспектакли")
+                    }
+                }
+        }
+    }
+
+    private fun loadPhonotekaRadioCyclesInternal(page: Int) {
+        phonotekaLoadJob = viewModelScope.launch {
+            val hideReg = settingsFlow.value.hideRegionalContent
+            api.fetchCatalogBrands(typeId = 5, page = page, first = 48, hideRegional = hideReg)
+                .onSuccess { p ->
+                    val merged = if (page <= 1) p.brands else (_phonotekaState.value.rawBrands + p.brands).distinctBy { it.brandId }
+                    _phonotekaState.update { it.copy(totalServerCount = p.totalCount) }
+                    populateLocalPhonotekaFacets(
+                        list = merged,
+                        hasMore = p.hasMorePages,
+                        nextUrl = if (p.hasMorePages) "radio_page:${p.currentPage + 1}" else null,
+                    )
+                }
+                .onFailure { err ->
+                    _phonotekaState.update {
+                        it.copy(
+                            isLoading = false,
+                            isLoadingMore = false,
+                            errorMessage = if (it.rawBrands.isEmpty()) (err.message ?: "Не удалось загрузить радиоциклы") else "",
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun loadPhonotekaFacetUrlInternal(url: String, ensureMinDisplayed: Int = 16) {
+        phonotekaLoadJob?.cancel()
+        phonotekaLoadJob = viewModelScope.launch {
+            val hideReg = settingsFlow.value.hideRegionalContent
+            val freeOnly = _phonotekaState.value.freeOnly
+            api.fetchCinemaCatalogFilter(
+                url = url,
+                freeOnly = freeOnly,
+                batchPages = 2,
+                hideRegional = hideReg,
+            ).onSuccess { page ->
+                _phonotekaState.update {
+                    it.copy(
+                        isLoading = false,
+                        activeFilterUrl = page.currentUrl.ifBlank { url },
+                        nextPageUrl = page.nextPageUrl,
+                        hasMorePages = page.hasMorePages,
+                        totalServerCount = page.totalCount,
+                        facets = page.facets,
+                        rawBrands = page.brands,
+                        errorMessage = "",
+                    )
+                }
+                topUpPhonotekaPagesIfSparse(minDisplayed = ensureMinDisplayed)
+            }.onFailure { err ->
+                _phonotekaState.update {
+                    it.copy(isLoading = false, errorMessage = err.message ?: "Не удалось загрузить раздел Фонотеки")
+                }
+            }
+        }
+    }
+
+    private fun topUpPhonotekaPagesIfSparse(minDisplayed: Int) {
+        val snap = _phonotekaState.value
+        if (snap.isLocalFacetTab || snap.isLoading || snap.isLoadingMore || !snap.hasMorePages || snap.nextPageUrl.isNullOrBlank()) return
+        if (snap.displayedBrands().size >= minDisplayed) return
+
+        viewModelScope.launch {
+            var attempts = 0
+            while (attempts < 2) {
+                val cur = _phonotekaState.value
+                if (cur.isLocalFacetTab || cur.isLoading || cur.isLoadingMore || !cur.hasMorePages || cur.nextPageUrl.isNullOrBlank()) break
+                if (cur.displayedBrands().size >= minDisplayed) break
+                _phonotekaState.update { it.copy(isLoadingMore = true) }
+                val hideReg = settingsFlow.value.hideRegionalContent
+                val nextRes = api.fetchCinemaCatalogFilter(
+                    url = cur.nextPageUrl!!,
+                    freeOnly = cur.freeOnly,
+                    batchPages = 2,
+                    hideRegional = hideReg,
+                ).getOrNull()
+                if (nextRes == null) {
+                    _phonotekaState.update { it.copy(isLoadingMore = false) }
+                    break
+                }
+                _phonotekaState.update { st ->
+                    st.copy(
+                        isLoadingMore = false,
+                        nextPageUrl = nextRes.nextPageUrl,
+                        hasMorePages = nextRes.hasMorePages,
+                        rawBrands = (st.rawBrands + nextRes.brands).distinctBy { it.brandId },
+                    )
+                }
+                attempts++
+            }
+        }
+    }
+
+    fun loadMorePhonotekaBrands() {
+        val cur = _phonotekaState.value
+        if (cur.selectedTab == PhonotekaFormatTab.COLLECTIONS || cur.selectedTab == PhonotekaFormatTab.RADIO_PLAYS) return
+        if (cur.isLoading || cur.isLoadingMore || !cur.hasMorePages || cur.nextPageUrl.isNullOrBlank()) return
+
+        if (cur.selectedTab == PhonotekaFormatTab.RADIO_CYCLES && cur.nextPageUrl.startsWith("radio_page:")) {
+            val nextPage = cur.nextPageUrl.removePrefix("radio_page:").toIntOrNull() ?: return
+            _phonotekaState.update { it.copy(isLoadingMore = true) }
+            loadPhonotekaRadioCyclesInternal(page = nextPage)
+            return
+        }
+
+        _phonotekaState.update { it.copy(isLoadingMore = true) }
+        viewModelScope.launch {
+            val hideReg = settingsFlow.value.hideRegionalContent
+            api.fetchCinemaCatalogFilter(
+                url = cur.nextPageUrl!!,
+                freeOnly = cur.freeOnly,
+                batchPages = 2,
+                hideRegional = hideReg,
+            ).onSuccess { nextPage ->
+                _phonotekaState.update { st ->
+                    st.copy(
+                        isLoadingMore = false,
+                        nextPageUrl = nextPage.nextPageUrl,
+                        hasMorePages = nextPage.hasMorePages,
+                        rawBrands = (st.rawBrands + nextPage.brands).distinctBy { it.brandId },
+                    )
+                }
+            }.onFailure {
+                _phonotekaState.update { it.copy(isLoadingMore = false) }
+            }
+        }
+    }
+
     // --- Live TV, Radio & 12-Day EPG Archive ---
 
     fun refreshChannelsList() {
@@ -1094,9 +1702,15 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
 
     fun openBrandDetail(brandId: Int, fallbackCard: SmotrimBrandCard? = null) {
         if (brandId <= 0) return
+        val initialOrder = if (fallbackCard?.isAudioBookOrPlay == true) {
+            EpisodeSortOrder.CHRONOLOGICAL_ASC
+        } else {
+            EpisodeSortOrder.NEWEST_FIRST
+        }
         val newEntry = BrandDetailUiState(
             brandId = brandId,
             fallbackCard = fallbackCard,
+            episodeSortOrder = initialOrder,
             isLoadingDetail = true,
             isLoadingEpisodes = true,
         )
@@ -1107,16 +1721,49 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
             val detailRes = api.fetchBrandDetail(brandId, hideRegional = hideReg)
             val detail = detailRes.getOrNull()
             val firstSeasonId = detail?.seasons?.firstOrNull()?.seasonId
+            val resolvedOrder = if (detail?.card?.isAudioBookOrPlay == true || fallbackCard?.isAudioBookOrPlay == true) {
+                EpisodeSortOrder.CHRONOLOGICAL_ASC
+            } else {
+                EpisodeSortOrder.NEWEST_FIRST
+            }
 
             updateTopBrandDetail(brandId) { st ->
                 st.copy(
                     detail = detail,
                     selectedSeasonId = firstSeasonId,
+                    episodeSortOrder = resolvedOrder,
                     isLoadingDetail = false,
                     errorMessage = detailRes.exceptionOrNull()?.message.orEmpty(),
                 )
             }
-            loadBrandEpisodesInternal(brandId = brandId, seasonId = firstSeasonId, searchTitle = "", page = 1)
+            loadBrandEpisodesInternal(
+                brandId = brandId,
+                seasonId = firstSeasonId,
+                searchTitle = "",
+                page = 1,
+                sortOrder = resolvedOrder,
+            )
+        }
+    }
+
+    fun toggleBrandEpisodeSortOrder() {
+        val top = _brandDetailStack.value.lastOrNull() ?: return
+        val nextOrder = if (top.episodeSortOrder == EpisodeSortOrder.CHRONOLOGICAL_ASC) {
+            EpisodeSortOrder.NEWEST_FIRST
+        } else {
+            EpisodeSortOrder.CHRONOLOGICAL_ASC
+        }
+        updateTopBrandDetail(top.brandId) {
+            it.copy(episodeSortOrder = nextOrder, episodes = emptyList(), isLoadingEpisodes = true)
+        }
+        viewModelScope.launch {
+            loadBrandEpisodesInternal(
+                brandId = top.brandId,
+                seasonId = top.selectedSeasonId,
+                searchTitle = top.episodeSearchQuery,
+                page = 1,
+                sortOrder = nextOrder,
+            )
         }
     }
 
@@ -1127,7 +1774,7 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
             it.copy(selectedSeasonId = seasonId, episodes = emptyList(), isLoadingEpisodes = true)
         }
         viewModelScope.launch {
-            loadBrandEpisodesInternal(top.brandId, seasonId, top.episodeSearchQuery, page = 1)
+            loadBrandEpisodesInternal(top.brandId, seasonId, top.episodeSearchQuery, page = 1, sortOrder = top.episodeSortOrder)
         }
     }
 
@@ -1138,7 +1785,7 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
         episodeSearchJob = viewModelScope.launch {
             delay(380L)
             updateTopBrandDetail(top.brandId) { it.copy(isLoadingEpisodes = true) }
-            loadBrandEpisodesInternal(top.brandId, top.selectedSeasonId, query, page = 1)
+            loadBrandEpisodesInternal(top.brandId, top.selectedSeasonId, query, page = 1, sortOrder = top.episodeSortOrder)
         }
     }
 
@@ -1148,7 +1795,7 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
         val nextPage = top.currentPage + 1
         updateTopBrandDetail(top.brandId) { it.copy(isLoadingEpisodes = true) }
         viewModelScope.launch {
-            loadBrandEpisodesInternal(top.brandId, top.selectedSeasonId, top.episodeSearchQuery, page = nextPage)
+            loadBrandEpisodesInternal(top.brandId, top.selectedSeasonId, top.episodeSearchQuery, page = nextPage, sortOrder = top.episodeSortOrder)
         }
     }
 
@@ -1157,13 +1804,15 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
         seasonId: Int?,
         searchTitle: String,
         page: Int,
+        sortOrder: EpisodeSortOrder = EpisodeSortOrder.NEWEST_FIRST,
     ) {
         api.fetchBrandEpisodes(
             brandId = brandId,
             seasonId = seasonId,
             searchTitle = searchTitle,
             page = page,
-            first = 40,
+            first = 50,
+            ascendingOrder = sortOrder == EpisodeSortOrder.CHRONOLOGICAL_ASC,
         ).onSuccess { epPage ->
             updateTopBrandDetail(brandId) { st ->
                 val merged = if (page <= 1) {
@@ -1364,6 +2013,139 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
                 httpHeaders = SmotrimPlatformRepository.SMOTRIM_HTTP_HEADERS,
             )
             dispatchPlaybackSession(PlaybackSession(listOf(item), 0), forceExternal = forceExternal)
+        }
+    }
+
+    /**
+     * Plays an episode from inside a Brand Detail screen:
+     * If the project has multiple audio chapters (`hasAudioVod` && `!hasVideoVod`), builds a continuous multi-chapter
+     * `PlaybackSession` across all chapters in the current order (substituting local saved `.mp3` files when available!),
+     * so Chapter 1 transitions smoothly to Chapter 2 -> Chapter N without manual clicks!
+     */
+    fun playBrandEpisodeInContext(episode: SmotrimEpisodeCard) {
+        val top = _brandDetailStack.value.lastOrNull()
+        val audioChapters = top?.episodes?.filter { !it.hasVideoVod && it.hasAudioVod }.orEmpty()
+        if (top != null && !episode.hasVideoVod && episode.hasAudioVod && audioChapters.size > 1) {
+            viewModelScope.launch {
+                val brandPoster = top.detail?.card?.bestImageUrl ?: top.fallbackCard?.bestImageUrl
+                val brandTitle = top.detail?.card?.title ?: top.fallbackCard?.title.orEmpty()
+                val localByPublicId = downloadsFlow.value
+                    .filter { it.isAudio && it.status == LocalDownloadStatus.COMPLETED && File(it.filePath).isFile }
+                    .associateBy { it.publicId }
+
+                val items = mutableListOf<PlayableMediaItem>()
+                var startIdx = 0
+                for (ch in audioChapters) {
+                    val pid = ch.audioPublicId ?: 0L
+                    val localRec = if (pid > 0L) localByPublicId[pid] else null
+                    val resolvedStream = when {
+                        localRec != null -> File(localRec.filePath).toURI().toString()
+                        ch.directAudioUrl.isNotBlank() -> ch.directAudioUrl
+                        pid > 0L -> api.fetchAudioStreams(pid).getOrNull()?.preferredExoPlayerUrl().orEmpty()
+                        else -> ""
+                    }
+                    if (resolvedStream.isBlank()) continue
+                    val workId = if (pid > 0L) buildSmotrimAudioWorkId(pid) else "smotrim_audio_url:${resolvedStream.hashCode()}"
+                    val isStartTarget = ch.episodeId == episode.episodeId
+                    if (isStartTarget) startIdx = items.size
+                    val savedMs = if (isStartTarget) userDb.getSavedPositionMs(workId) else 0L
+                    items.add(
+                        PlayableMediaItem(
+                            workId = workId,
+                            title = ch.displayFullTitle,
+                            subtitle = if (localRec != null) "Сохранено • MP3" else brandTitle,
+                            streamUrl = resolvedStream,
+                            directMp4OrMp3Url = if (localRec != null) localRec.filePath else resolvedStream,
+                            posterUrl = ch.imageUrl ?: brandPoster,
+                            isLive = false,
+                            isAudio = true,
+                            isLocalFile = localRec != null,
+                            startPositionMs = savedMs,
+                            durationSec = ch.durationSec,
+                            brandId = top.brandId,
+                            httpHeaders = if (localRec != null) emptyMap() else SmotrimPlatformRepository.SMOTRIM_HTTP_HEADERS,
+                        ),
+                    )
+                }
+                if (items.isNotEmpty()) {
+                    dispatchPlaybackSession(PlaybackSession(items, startIdx.coerceIn(0, items.lastIndex)))
+                } else {
+                    playEpisodeCard(episode)
+                }
+            }
+            return
+        }
+        playEpisodeCard(episode)
+    }
+
+    /**
+     * Enqueues ALL audio chapters of the currently opened audiobook / radio play / podcast into the local MP3 download queue,
+     * automatically paging chronologically (`Chapter 1 -> Chapter N`, up to 180 chapters) and numbering filenames (`01 - ...`).
+     */
+    fun downloadAllBrandAudioChapters() {
+        val top = _brandDetailStack.value.lastOrNull() ?: return
+        if (top.isBatchDownloadingAll) return
+        val brandId = top.brandId
+        val card = top.detail?.card ?: top.fallbackCard
+        val brandTitle = card?.title.orEmpty()
+        val brandPoster = card?.bestImageUrl
+
+        updateTopBrandDetail(brandId) { it.copy(isBatchDownloadingAll = true) }
+        viewModelScope.launch {
+            val allChapters = mutableListOf<SmotrimEpisodeCard>()
+            var page = 1
+            var hasMore = true
+            while (hasMore && page <= 4 && allChapters.size < 180) {
+                val res = api.fetchBrandEpisodes(
+                    brandId = brandId,
+                    seasonId = top.selectedSeasonId,
+                    searchTitle = "",
+                    page = page,
+                    first = 50,
+                    ascendingOrder = true,
+                ).getOrNull() ?: break
+                allChapters.addAll(res.episodes.filter { it.hasAudioVod })
+                hasMore = res.hasMorePages
+                page++
+            }
+            val uniqueAudio = allChapters.distinctBy { it.audioPublicId ?: it.episodeId }
+            if (uniqueAudio.isEmpty()) {
+                updateTopBrandDetail(brandId) { it.copy(isBatchDownloadingAll = false) }
+                postMessage("Доступные для сохранения MP3-главы не найдены")
+                return@launch
+            }
+
+            val padWidth = if (uniqueAudio.size >= 100) 3 else 2
+            var enqueuedCount = 0
+            uniqueAudio.forEachIndexed { idx, ep ->
+                val pid = ep.audioPublicId ?: 0L
+                val directUrl = ep.directAudioUrl.ifBlank {
+                    if (pid > 0L) api.fetchAudioStreams(pid).getOrNull()?.preferredExoPlayerUrl().orEmpty() else ""
+                }
+                if (directUrl.isNotBlank()) {
+                    val rawEpTitle = ep.title.trim().ifBlank { "Глава ${idx + 1}" }
+                    val numberedTitle = if (uniqueAudio.size > 1 && !rawEpTitle.first().isDigit()) {
+                        "${(idx + 1).toString().padStart(padWidth, '0')} - $rawEpTitle"
+                    } else {
+                        rawEpTitle
+                    }
+                    val vod = SmotrimVodStreams(
+                        publicId = if (pid > 0L) pid else directUrl.hashCode().toLong().let { if (it < 0) -it else it },
+                        isAudioOnly = true,
+                        durationSec = ep.durationSec,
+                        brandId = brandId,
+                        brandTitle = brandTitle,
+                        episodeTitle = numberedTitle,
+                        mp3Url = directUrl,
+                        allowLocalDownload = true,
+                    )
+                    val link = SmotrimDirectMediaLink(quality = 0, name = "MP3", url = directUrl, isAudio = true)
+                    downloadManager.enqueueDownload(vod, link, numberedTitle, ep.imageUrl ?: brandPoster)
+                    enqueuedCount++
+                }
+            }
+            updateTopBrandDetail(brandId) { it.copy(isBatchDownloadingAll = false) }
+            postMessage("Добавлено в очередь сохранения: $enqueuedCount гл. (MP3) → «$brandTitle»")
         }
     }
 
@@ -1959,6 +2741,7 @@ class SmotrimViewModel(application: Application) : AndroidViewModel(application)
             refreshHomeShelves(silentIfCached = false)
             loadCatalogCategory(_catalogState.value.selectedCategory)
             loadCinemaCuratedShelves(forceReload = true)
+            loadPhonotekaCuratedShelves(forceReload = true)
         }
     }
 

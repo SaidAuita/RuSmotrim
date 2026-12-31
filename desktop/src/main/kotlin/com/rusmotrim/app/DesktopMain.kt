@@ -8,8 +8,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
@@ -63,7 +66,9 @@ import com.rusmotrim.app.data.download.PlatformStorageBridge
 import com.rusmotrim.app.data.model.CinemaFormatTab
 import com.rusmotrim.app.data.model.FavoriteKind
 import com.rusmotrim.app.data.model.LocalDownloadStatus
+import com.rusmotrim.app.data.model.PhonotekaFormatTab
 import com.rusmotrim.app.data.model.PlayableMediaItem
+import com.rusmotrim.app.data.model.PlaybackSession
 import com.rusmotrim.app.data.model.SmotrimBrandCategory
 import com.rusmotrim.app.data.model.SmotrimChannelGroup
 import com.rusmotrim.app.data.model.TvUiMode
@@ -85,6 +90,7 @@ import com.rusmotrim.app.ui.screens.LiveTvAndArchiveScreen
 import com.rusmotrim.app.ui.screens.LocalDownloadsScreen
 import com.rusmotrim.app.ui.screens.MyShelfFavoritesScreen
 import com.rusmotrim.app.ui.screens.PersonDetailOverlayScreen
+import com.rusmotrim.app.ui.screens.PhonotekaScreen
 import com.rusmotrim.app.ui.screens.ShelfSubTab
 import com.rusmotrim.app.ui.screens.SmotrimSettingsScreen
 import com.rusmotrim.app.ui.screens.WatchHistoryScreen
@@ -107,6 +113,7 @@ private enum class DesktopTab(val titleRu: String, val icon: ImageVector) {
     SEARCH("Поиск", Icons.Filled.Search),
     LIVE_TV("Эфир и Архив", Icons.Filled.LiveTv),
     CINEMA("Кинозал", Icons.Filled.Movie),
+    PHONOTEKA("Фонотека", Icons.Filled.Headphones),
     CATALOG("Телепроекты", Icons.Filled.VideoLibrary),
     HISTORY("История", Icons.Filled.History),
     FAVORITES("Избранное", Icons.Filled.Star),
@@ -133,6 +140,7 @@ fun main() {
         val trayState = rememberTrayState()
         var searchTrigger by remember { mutableIntStateOf(0) }
         var cinemaSearchTrigger by remember { mutableIntStateOf(0) }
+        var phonotekaSearchTrigger by remember { mutableIntStateOf(0) }
         var desktopTab by remember { mutableStateOf(DesktopTab.HOME) }
         var previousDesktopTab by remember { mutableStateOf<DesktopTab?>(null) }
         var tvSection by remember { mutableStateOf(TvLampaSection.HOME) }
@@ -220,6 +228,8 @@ fun main() {
                                     true
                                 } else if (vm.closeOpenedCinemaShelf()) {
                                     true
+                                } else if (vm.closeOpenedPhonotekaShelf()) {
+                                    true
                                 } else if (navigateBackFromSearch()) {
                                     true
                                 } else {
@@ -228,56 +238,67 @@ fun main() {
                             }
                             ev.key == Key.F9 -> {
                                 val isTv = vm.settingsFlow.value.tvUiMode == TvUiMode.TV
-                                val inCinema = vm.personDetailFlow.value == null &&
-                                    vm.activeBrandDetailFlow.value == null &&
-                                    ((isTv && tvSection == TvLampaSection.CINEMA) || (!isTv && desktopTab == DesktopTab.CINEMA))
-                                if (inCinema) {
-                                    vm.cycleCinemaViewMode()
-                                    true
-                                } else {
-                                    false
+                                val noOverlays = vm.personDetailFlow.value == null && vm.activeBrandDetailFlow.value == null
+                                val inCinema = noOverlays && ((isTv && tvSection == TvLampaSection.CINEMA) || (!isTv && desktopTab == DesktopTab.CINEMA))
+                                val inPhono = noOverlays && ((isTv && tvSection == TvLampaSection.PHONOTEKA) || (!isTv && desktopTab == DesktopTab.PHONOTEKA))
+                                when {
+                                    inCinema -> {
+                                        vm.cycleCinemaViewMode()
+                                        true
+                                    }
+                                    inPhono -> {
+                                        vm.cyclePhonotekaViewMode()
+                                        true
+                                    }
+                                    else -> false
                                 }
                             }
                             ev.key == Key.F10 -> {
                                 val isTv = vm.settingsFlow.value.tvUiMode == TvUiMode.TV
-                                val inCinema = vm.personDetailFlow.value == null &&
-                                    vm.activeBrandDetailFlow.value == null &&
-                                    ((isTv && tvSection == TvLampaSection.CINEMA) || (!isTv && desktopTab == DesktopTab.CINEMA))
-                                if (inCinema) {
-                                    vm.toggleCinemaFiltersPanel()
-                                } else {
-                                    vm.closeAllOverlays()
-                                    desktopTab = DesktopTab.CINEMA
-                                    tvSection = TvLampaSection.CINEMA
+                                val noOverlays = vm.personDetailFlow.value == null && vm.activeBrandDetailFlow.value == null
+                                val inCinema = noOverlays && ((isTv && tvSection == TvLampaSection.CINEMA) || (!isTv && desktopTab == DesktopTab.CINEMA))
+                                val inPhono = noOverlays && ((isTv && tvSection == TvLampaSection.PHONOTEKA) || (!isTv && desktopTab == DesktopTab.PHONOTEKA))
+                                when {
+                                    inCinema -> vm.toggleCinemaFiltersPanel()
+                                    inPhono -> vm.togglePhonotekaFiltersPanel()
+                                    else -> {
+                                        vm.closeAllOverlays()
+                                        desktopTab = DesktopTab.CINEMA
+                                        tvSection = TvLampaSection.CINEMA
+                                    }
                                 }
                                 true
                             }
                             ev.key == Key.F11 -> {
                                 val isTv = vm.settingsFlow.value.tvUiMode == TvUiMode.TV
-                                val inCinema = vm.personDetailFlow.value == null &&
-                                    vm.activeBrandDetailFlow.value == null &&
-                                    ((isTv && tvSection == TvLampaSection.CINEMA) || (!isTv && desktopTab == DesktopTab.CINEMA))
-                                if (inCinema) {
-                                    vm.cycleCinemaSortMode()
-                                } else {
-                                    vm.closeAllOverlays()
-                                    desktopTab = DesktopTab.DOWNLOADS
-                                    tvSection = TvLampaSection.DOWNLOADS
+                                val noOverlays = vm.personDetailFlow.value == null && vm.activeBrandDetailFlow.value == null
+                                val inCinema = noOverlays && ((isTv && tvSection == TvLampaSection.CINEMA) || (!isTv && desktopTab == DesktopTab.CINEMA))
+                                val inPhono = noOverlays && ((isTv && tvSection == TvLampaSection.PHONOTEKA) || (!isTv && desktopTab == DesktopTab.PHONOTEKA))
+                                when {
+                                    inCinema -> vm.cycleCinemaSortMode()
+                                    inPhono -> vm.cyclePhonotekaSortMode()
+                                    else -> {
+                                        vm.closeAllOverlays()
+                                        desktopTab = DesktopTab.DOWNLOADS
+                                        tvSection = TvLampaSection.DOWNLOADS
+                                    }
                                 }
                                 true
                             }
                             ev.key == Key.F12 -> {
                                 val isTv = vm.settingsFlow.value.tvUiMode == TvUiMode.TV
-                                val inCinema = vm.personDetailFlow.value == null &&
-                                    vm.activeBrandDetailFlow.value == null &&
-                                    ((isTv && tvSection == TvLampaSection.CINEMA) || (!isTv && desktopTab == DesktopTab.CINEMA))
-                                if (inCinema) {
-                                    cinemaSearchTrigger++
-                                } else {
-                                    vm.closeAllOverlays()
-                                    navigateToDesktopTab(DesktopTab.SEARCH)
-                                    navigateToTvSection(TvLampaSection.SEARCH)
-                                    searchTrigger++
+                                val noOverlays = vm.personDetailFlow.value == null && vm.activeBrandDetailFlow.value == null
+                                val inCinema = noOverlays && ((isTv && tvSection == TvLampaSection.CINEMA) || (!isTv && desktopTab == DesktopTab.CINEMA))
+                                val inPhono = noOverlays && ((isTv && tvSection == TvLampaSection.PHONOTEKA) || (!isTv && desktopTab == DesktopTab.PHONOTEKA))
+                                when {
+                                    inCinema -> cinemaSearchTrigger++
+                                    inPhono -> phonotekaSearchTrigger++
+                                    else -> {
+                                        vm.closeAllOverlays()
+                                        navigateToDesktopTab(DesktopTab.SEARCH)
+                                        navigateToTvSection(TvLampaSection.SEARCH)
+                                        searchTrigger++
+                                    }
                                 }
                                 true
                             }
@@ -306,6 +327,7 @@ fun main() {
                         onNavigateBackFromSearch = { navigateBackFromSearch() },
                         searchFocusTrigger = searchTrigger,
                         cinemaSearchFocusTrigger = cinemaSearchTrigger,
+                        phonotekaSearchFocusTrigger = phonotekaSearchTrigger,
                         onBumpSearchFocus = { searchTrigger++ },
                     )
                 }
@@ -327,6 +349,7 @@ private fun DesktopSmotrimRoot(
     onNavigateBackFromSearch: () -> Unit,
     searchFocusTrigger: Int,
     cinemaSearchFocusTrigger: Int,
+    phonotekaSearchFocusTrigger: Int,
     onBumpSearchFocus: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -337,6 +360,7 @@ private fun DesktopSmotrimRoot(
     val searchState by vm.searchState.collectAsState()
     val catalogState by vm.catalogState.collectAsState()
     val cinemaState by vm.cinemaState.collectAsState()
+    val phonotekaState by vm.phonotekaState.collectAsState()
     val tvState by vm.tvState.collectAsState()
     val activeBrandDetail by vm.activeBrandDetailFlow.collectAsState()
     val activePersonDetail by vm.personDetailFlow.collectAsState()
@@ -369,27 +393,19 @@ private fun DesktopSmotrimRoot(
         PlatformStorageBridge.resolvedDownloadDirectoryLabel(vm.getApplication(), settings)
     }
 
-    fun launchOnWindowsPlayer(item: PlayableMediaItem, preferredPlayerId: String) {
+    fun launchOnWindowsPlayer(session: PlaybackSession, preferredPlayerId: String) {
+        val item = session.items.getOrNull(session.initialIndex) ?: return
         scope.launch(Dispatchers.IO) {
-            val urlOrPath = if (item.isLocalFile || !item.isLive) {
-                item.directMp4OrMp3Url.ifBlank { item.streamUrl }
-            } else {
-                item.streamUrl
-            }
-            DesktopVideoPlayerLauncher.launchManaged(
-                streamUrlOrPath = urlOrPath,
-                title = item.title,
-                startPositionMs = if (item.isLive) 0L else item.startPositionMs,
+            DesktopVideoPlayerLauncher.launchSessionManaged(
+                session = session,
                 preferredPlayerId = preferredPlayerId,
             ).onSuccess { handle ->
                 vm.postMessage("Запущен ${handle.player.displayName}")
                 if (!item.isLive) {
-                    // Save launch entry immediately so even brief previews appear in Watch History
                     val initialPosMs = item.startPositionMs.coerceAtLeast(5_000L)
                     val fallbackDurMs = (item.durationSec.coerceAtLeast(0)) * 1000L
                     vm.savePlaybackProgress(item, initialPosMs, fallbackDurMs)
 
-                    // Track PotPlayer / VLC live playback progress until closed
                     while (handle.isAlive()) {
                         delay(4_000L)
                         val prog = handle.queryProgress() ?: continue
@@ -408,12 +424,10 @@ private fun DesktopSmotrimRoot(
         vm.playbackCommands.collect { cmd ->
             when (cmd) {
                 is PlaybackLaunchCommand.BuiltInPlayer -> {
-                    val first = cmd.session.items.getOrNull(cmd.session.initialIndex) ?: return@collect
-                    launchOnWindowsPlayer(first, settings.preferredExternalPlayerId)
+                    launchOnWindowsPlayer(cmd.session, settings.preferredExternalPlayerId)
                 }
                 is PlaybackLaunchCommand.ExternalPlayer -> {
-                    val first = cmd.session.items.getOrNull(cmd.session.initialIndex) ?: return@collect
-                    launchOnWindowsPlayer(first, cmd.preferredDesktopPlayerId)
+                    launchOnWindowsPlayer(cmd.session, cmd.preferredDesktopPlayerId)
                 }
             }
         }
@@ -488,11 +502,19 @@ private fun DesktopSmotrimRoot(
                                             vm.selectCinemaTab(cTab)
                                             if (useTvInterface) onSelectTvSection(TvLampaSection.CINEMA) else onSelectDesktopTab(DesktopTab.CINEMA)
                                         }
+                                        val goToPhonoteka: (PhonotekaFormatTab) -> Unit = { pTab ->
+                                            vm.selectPhonotekaTab(pTab)
+                                            if (useTvInterface) onSelectTvSection(TvLampaSection.PHONOTEKA) else onSelectDesktopTab(DesktopTab.PHONOTEKA)
+                                        }
                                         when (cat) {
                                             SmotrimBrandCategory.FILMS -> goToCinema(CinemaFormatTab.MOVIES)
                                             SmotrimBrandCategory.SERIES -> goToCinema(CinemaFormatTab.SERIES)
                                             SmotrimBrandCategory.SPECTACLES -> goToCinema(CinemaFormatTab.SPECTACLES)
                                             SmotrimBrandCategory.CARTOONS -> goToCinema(CinemaFormatTab.CARTOONS)
+                                            SmotrimBrandCategory.AUDIOBOOKS -> goToPhonoteka(PhonotekaFormatTab.COLLECTIONS)
+                                            SmotrimBrandCategory.AUDIO_SPECTACLES -> goToPhonoteka(PhonotekaFormatTab.RADIO_PLAYS)
+                                            SmotrimBrandCategory.PODCASTS -> goToPhonoteka(PhonotekaFormatTab.PODCASTS)
+                                            SmotrimBrandCategory.RADIO_PROGRAMS -> goToPhonoteka(PhonotekaFormatTab.RADIO_CYCLES)
                                             else -> {
                                                 vm.loadCatalogCategory(cat)
                                                 if (useTvInterface) onSelectTvSection(TvLampaSection.CATALOG) else onSelectDesktopTab(DesktopTab.CATALOG)
@@ -594,6 +616,35 @@ private fun DesktopSmotrimRoot(
                                     onResetFilters = vm::resetCinemaFilters,
                                     onRefreshCollections = { vm.loadCinemaCuratedShelves(forceReload = true) },
                                     onLoadMore = vm::loadMoreCinemaBrands,
+                                    onOpenBrand = { vm.openBrandDetail(it.brandId, it) },
+                                    onToggleFavoriteBrand = vm::toggleFavoriteBrand,
+                                )
+                                "PHONOTEKA" -> PhonotekaScreen(
+                                    state = phonotekaState,
+                                    favoriteKeys = favoriteKeys,
+                                    imageLoader = vm.imageLoader,
+                                    inlineSearchFocusTrigger = phonotekaSearchFocusTrigger,
+                                    onSelectTab = { vm.selectPhonotekaTab(it) },
+                                    onOpenCuratedShelf = vm::openPhonotekaShelf,
+                                    onCloseOpenedShelf = { vm.closeOpenedPhonotekaShelf() },
+                                    onSelectFacetOption = vm::selectPhonotekaFacetOption,
+                                    onSelectEraPreset = vm::selectPhonotekaEraPreset,
+                                    onSelectStationFilter = vm::selectPhonotekaStationFilter,
+                                    onSelectChaptersFilter = vm::selectPhonotekaChaptersFilter,
+                                    onSelectNarratorFilter = vm::selectPhonotekaNarratorFilter,
+                                    onSetFreeOnly = vm::setPhonotekaFreeOnly,
+                                    onInlineQueryChange = vm::updatePhonotekaInlineQuery,
+                                    onSearchAcrossPlatform = { q ->
+                                        openSearch()
+                                        vm.submitGlobalSearch(q)
+                                    },
+                                    onSelectSortMode = vm::selectPhonotekaSortMode,
+                                    onCycleSortMode = vm::cyclePhonotekaSortMode,
+                                    onCycleViewMode = vm::cyclePhonotekaViewMode,
+                                    onToggleFiltersPanel = vm::togglePhonotekaFiltersPanel,
+                                    onResetFilters = vm::resetPhonotekaFilters,
+                                    onRefreshCollections = { vm.loadPhonotekaCuratedShelves(forceReload = true) },
+                                    onLoadMore = vm::loadMorePhonotekaBrands,
                                     onOpenBrand = { vm.openBrandDetail(it.brandId, it) },
                                     onToggleFavoriteBrand = vm::toggleFavoriteBrand,
                                 )
@@ -751,8 +802,10 @@ private fun DesktopSmotrimRoot(
                                 onToggleFavorite = vm::toggleFavoriteBrand,
                                 onSelectSeason = vm::selectBrandSeason,
                                 onEpisodeSearchChange = vm::updateBrandEpisodeSearch,
+                                onToggleEpisodeSortOrder = vm::toggleBrandEpisodeSortOrder,
+                                onDownloadAllAudioChapters = vm::downloadAllBrandAudioChapters,
                                 onLoadMoreEpisodes = vm::loadMoreBrandEpisodes,
-                                onPlayEpisode = { vm.playEpisodeCard(it) },
+                                onPlayEpisode = { vm.playBrandEpisodeInContext(it) },
                                 onDownloadEpisode = { vm.requestDownloadEpisode(it) },
                                 onToggleWatchlistEpisode = vm::toggleWatchlistEpisode,
                                 onOpenPerson = { vm.openPersonDetail(it.personId, it) },
@@ -807,24 +860,30 @@ private fun DesktopSmotrimRoot(
                                         containerColor = SmotrimSurfaceDark,
                                         modifier = Modifier.fillMaxHeight(),
                                     ) {
-                                        DesktopTab.entries.forEach { tab ->
-                                            NavigationRailItem(
-                                                selected = desktopTab == tab,
-                                                onClick = { onSelectDesktopTab(tab) },
-                                                icon = {
-                                                    if (tab == DesktopTab.DOWNLOADS && activeDownloadsCount > 0) {
-                                                        BadgedBox(badge = { Badge { Text("$activeDownloadsCount") } }) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .verticalScroll(rememberScrollState()),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            DesktopTab.entries.forEach { tab ->
+                                                NavigationRailItem(
+                                                    selected = desktopTab == tab,
+                                                    onClick = { onSelectDesktopTab(tab) },
+                                                    icon = {
+                                                        if (tab == DesktopTab.DOWNLOADS && activeDownloadsCount > 0) {
+                                                            BadgedBox(badge = { Badge { Text("$activeDownloadsCount") } }) {
+                                                                Icon(tab.icon, contentDescription = tab.titleRu)
+                                                            }
+                                                        } else {
                                                             Icon(tab.icon, contentDescription = tab.titleRu)
                                                         }
-                                                    } else {
-                                                        Icon(tab.icon, contentDescription = tab.titleRu)
-                                                    }
-                                                },
-                                                label = { Text(tab.titleRu, fontSize = 11.sp) },
-                                            )
+                                                    },
+                                                    label = { Text(tab.titleRu, fontSize = 10.5.sp) },
+                                                )
+                                            }
                                         }
-                                        Spacer(Modifier.weight(1f))
-                                        Box(modifier = Modifier.padding(bottom = 8.dp)) {
+                                        Box(modifier = Modifier.padding(bottom = 6.dp, top = 4.dp)) {
                                             PlaybackTargetBadgeButton(
                                                 target = activePlaybackTarget,
                                                 onClick = { showTargetPicker = true },
@@ -834,7 +893,7 @@ private fun DesktopSmotrimRoot(
                                             selected = false,
                                             onClick = { vm.setTvUiMode(TvUiMode.TV) },
                                             icon = { Icon(Icons.Filled.Tv, contentDescription = "Lampa ТВ") },
-                                            label = { Text("Lampa ТВ", fontSize = 11.sp) },
+                                            label = { Text("Lampa ТВ", fontSize = 10.5.sp) },
                                         )
                                     }
 

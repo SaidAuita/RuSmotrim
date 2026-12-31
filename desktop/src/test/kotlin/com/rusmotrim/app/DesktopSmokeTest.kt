@@ -11,7 +11,7 @@ class DesktopSmokeTest {
     fun desktopPathsAndPlayersDetectCleanly() {
         val players = DesktopVideoPlayerLauncher.detectInstalledPlayers()
         assertTrue(players.isNotEmpty())
-        assertEquals("1.11", BuildConfig.VERSION_NAME)
+        assertEquals("1.12", BuildConfig.VERSION_NAME)
         assertTrue(SmotrimPlatformRepository.BUILTIN_CHANNELS.size >= 14)
     }
 }

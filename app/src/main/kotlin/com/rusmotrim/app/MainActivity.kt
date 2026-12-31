@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
@@ -84,6 +86,7 @@ import com.rusmotrim.app.data.model.RemoteColorKey
 import com.rusmotrim.app.data.model.SmotrimBrandCategory
 import com.rusmotrim.app.data.model.SmotrimChannelGroup
 import com.rusmotrim.app.data.model.CinemaFormatTab
+import com.rusmotrim.app.data.model.PhonotekaFormatTab
 import com.rusmotrim.app.data.model.TvUiMode
 import com.rusmotrim.app.ui.PlaybackLaunchCommand
 import com.rusmotrim.app.ui.SmotrimViewModel
@@ -104,6 +107,7 @@ import com.rusmotrim.app.ui.screens.LiveTvAndArchiveScreen
 import com.rusmotrim.app.ui.screens.LocalDownloadsScreen
 import com.rusmotrim.app.ui.screens.MyShelfFavoritesScreen
 import com.rusmotrim.app.ui.screens.PersonDetailOverlayScreen
+import com.rusmotrim.app.ui.screens.PhonotekaScreen
 import com.rusmotrim.app.ui.screens.ShelfSubTab
 import com.rusmotrim.app.ui.screens.SmotrimSettingsScreen
 import com.rusmotrim.app.ui.screens.WatchHistoryScreen
@@ -126,8 +130,8 @@ private enum class MobileTab(val titleRu: String, val icon: ImageVector) {
     HOME("Главная", Icons.Filled.Home),
     LIVE_TV("Эфир", Icons.Filled.LiveTv),
     CINEMA("Кинозал", Icons.Filled.Movie),
+    PHONOTEKA("Фонотека", Icons.Filled.Headphones),
     CATALOG("Проекты", Icons.Filled.VideoLibrary),
-    DOWNLOADS("Загрузки", Icons.Filled.Download),
 }
 
 class MainActivity : ComponentActivity() {
@@ -218,6 +222,7 @@ private fun RuSmotrimAdaptiveRoot(
     val searchState by vm.searchState.collectAsState()
     val catalogState by vm.catalogState.collectAsState()
     val cinemaState by vm.cinemaState.collectAsState()
+    val phonotekaState by vm.phonotekaState.collectAsState()
     val tvState by vm.tvState.collectAsState()
     val activeBrandDetail by vm.activeBrandDetailFlow.collectAsState()
     val activePersonDetail by vm.personDetailFlow.collectAsState()
@@ -251,6 +256,7 @@ private fun RuSmotrimAdaptiveRoot(
     var showTvExitDialog by remember { mutableStateOf(false) }
     var searchFocusTrigger by remember { mutableIntStateOf(0) }
     var cinemaSearchFocusTrigger by remember { mutableIntStateOf(0) }
+    var phonotekaSearchFocusTrigger by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(longBackExitRequests) {
         longBackExitRequests?.collect {
@@ -388,13 +394,17 @@ private fun RuSmotrimAdaptiveRoot(
         }
     }
 
-    // Color remote keys on Android TV / Dune Remote R3 (context-aware in «Кинозал» like RuCinema!)
+    // Color remote keys on Android TV / Dune Remote R3 (context-aware in «Кинозал» & «Фонотека» like RuCinema!)
     LaunchedEffect(remoteColorKeys) {
         remoteColorKeys?.collect { key ->
             val inCinemaScreen = activePersonDetail == null &&
                 activeBrandDetail == null &&
                 ((useTvInterface && tvSection == TvLampaSection.CINEMA) ||
                     (!useTvInterface && mobileOverlaySection == null && mobileTab == MobileTab.CINEMA))
+            val inPhonotekaScreen = activePersonDetail == null &&
+                activeBrandDetail == null &&
+                ((useTvInterface && tvSection == TvLampaSection.PHONOTEKA) ||
+                    (!useTvInterface && mobileOverlaySection == null && mobileTab == MobileTab.PHONOTEKA))
 
             if (inCinemaScreen && !tvSidebarOpen) {
                 when (key) {
@@ -402,6 +412,13 @@ private fun RuSmotrimAdaptiveRoot(
                     RemoteColorKey.GREEN -> vm.toggleCinemaFiltersPanel()
                     RemoteColorKey.YELLOW -> vm.cycleCinemaSortMode()
                     RemoteColorKey.BLUE -> cinemaSearchFocusTrigger++
+                }
+            } else if (inPhonotekaScreen && !tvSidebarOpen) {
+                when (key) {
+                    RemoteColorKey.RED -> vm.cyclePhonotekaViewMode()
+                    RemoteColorKey.GREEN -> vm.togglePhonotekaFiltersPanel()
+                    RemoteColorKey.YELLOW -> vm.cyclePhonotekaSortMode()
+                    RemoteColorKey.BLUE -> phonotekaSearchFocusTrigger++
                 }
             } else {
                 when (key) {
@@ -432,8 +449,7 @@ private fun RuSmotrimAdaptiveRoot(
                             tvSidebarOpen = false
                             tvSection = TvLampaSection.DOWNLOADS
                         } else {
-                            mobileOverlaySection = null
-                            mobileTab = MobileTab.DOWNLOADS
+                            mobileOverlaySection = "DOWNLOADS"
                         }
                     }
                     RemoteColorKey.RED -> {
@@ -466,13 +482,7 @@ private fun RuSmotrimAdaptiveRoot(
                                             mobileTab = tab
                                         },
                                         icon = {
-                                            if (tab == MobileTab.DOWNLOADS && activeDownloadsCount > 0) {
-                                                BadgedBox(badge = { Badge { Text("$activeDownloadsCount") } }) {
-                                                    Icon(tab.icon, contentDescription = tab.titleRu)
-                                                }
-                                            } else {
-                                                Icon(tab.icon, contentDescription = tab.titleRu)
-                                            }
+                                            Icon(tab.icon, contentDescription = tab.titleRu)
                                         },
                                         label = {
                                             Text(
@@ -503,6 +513,7 @@ private fun RuSmotrimAdaptiveRoot(
                     openLiveChannelId: (Int) -> Unit,
                     openCatalog: () -> Unit,
                     openCinemaTab: (CinemaFormatTab) -> Unit,
+                    openPhonotekaTab: (PhonotekaFormatTab) -> Unit,
                     searchBackLabel: String?,
                     onNavigateBackFromSearch: (() -> Unit)?,
                     currentKey: String,
@@ -538,6 +549,10 @@ private fun RuSmotrimAdaptiveRoot(
                                             SmotrimBrandCategory.SERIES -> openCinemaTab(CinemaFormatTab.SERIES)
                                             SmotrimBrandCategory.SPECTACLES -> openCinemaTab(CinemaFormatTab.SPECTACLES)
                                             SmotrimBrandCategory.CARTOONS -> openCinemaTab(CinemaFormatTab.CARTOONS)
+                                            SmotrimBrandCategory.AUDIOBOOKS -> openPhonotekaTab(PhonotekaFormatTab.COLLECTIONS)
+                                            SmotrimBrandCategory.AUDIO_SPECTACLES -> openPhonotekaTab(PhonotekaFormatTab.RADIO_PLAYS)
+                                            SmotrimBrandCategory.PODCASTS -> openPhonotekaTab(PhonotekaFormatTab.PODCASTS)
+                                            SmotrimBrandCategory.RADIO_PROGRAMS -> openPhonotekaTab(PhonotekaFormatTab.RADIO_CYCLES)
                                             else -> {
                                                 vm.loadCatalogCategory(cat)
                                                 openCatalog()
@@ -639,6 +654,35 @@ private fun RuSmotrimAdaptiveRoot(
                                     onResetFilters = vm::resetCinemaFilters,
                                     onRefreshCollections = { vm.loadCinemaCuratedShelves(forceReload = true) },
                                     onLoadMore = vm::loadMoreCinemaBrands,
+                                    onOpenBrand = { vm.openBrandDetail(it.brandId, it) },
+                                    onToggleFavoriteBrand = vm::toggleFavoriteBrand,
+                                )
+                                "PHONOTEKA" -> PhonotekaScreen(
+                                    state = phonotekaState,
+                                    favoriteKeys = favoriteKeys,
+                                    imageLoader = vm.imageLoader,
+                                    inlineSearchFocusTrigger = phonotekaSearchFocusTrigger,
+                                    onSelectTab = { vm.selectPhonotekaTab(it) },
+                                    onOpenCuratedShelf = vm::openPhonotekaShelf,
+                                    onCloseOpenedShelf = { vm.closeOpenedPhonotekaShelf() },
+                                    onSelectFacetOption = vm::selectPhonotekaFacetOption,
+                                    onSelectEraPreset = vm::selectPhonotekaEraPreset,
+                                    onSelectStationFilter = vm::selectPhonotekaStationFilter,
+                                    onSelectChaptersFilter = vm::selectPhonotekaChaptersFilter,
+                                    onSelectNarratorFilter = vm::selectPhonotekaNarratorFilter,
+                                    onSetFreeOnly = vm::setPhonotekaFreeOnly,
+                                    onInlineQueryChange = vm::updatePhonotekaInlineQuery,
+                                    onSearchAcrossPlatform = { q ->
+                                        openGlobalSearch()
+                                        vm.submitGlobalSearch(q)
+                                    },
+                                    onSelectSortMode = vm::selectPhonotekaSortMode,
+                                    onCycleSortMode = vm::cyclePhonotekaSortMode,
+                                    onCycleViewMode = vm::cyclePhonotekaViewMode,
+                                    onToggleFiltersPanel = vm::togglePhonotekaFiltersPanel,
+                                    onResetFilters = vm::resetPhonotekaFilters,
+                                    onRefreshCollections = { vm.loadPhonotekaCuratedShelves(forceReload = true) },
+                                    onLoadMore = vm::loadMorePhonotekaBrands,
                                     onOpenBrand = { vm.openBrandDetail(it.brandId, it) },
                                     onToggleFavoriteBrand = vm::toggleFavoriteBrand,
                                 )
@@ -770,8 +814,10 @@ private fun RuSmotrimAdaptiveRoot(
                                 onToggleFavorite = vm::toggleFavoriteBrand,
                                 onSelectSeason = vm::selectBrandSeason,
                                 onEpisodeSearchChange = vm::updateBrandEpisodeSearch,
+                                onToggleEpisodeSortOrder = vm::toggleBrandEpisodeSortOrder,
+                                onDownloadAllAudioChapters = vm::downloadAllBrandAudioChapters,
                                 onLoadMoreEpisodes = vm::loadMoreBrandEpisodes,
-                                onPlayEpisode = { vm.playEpisodeCard(it) },
+                                onPlayEpisode = { vm.playBrandEpisodeInContext(it) },
                                 onDownloadEpisode = { vm.requestDownloadEpisode(it) },
                                 onToggleWatchlistEpisode = vm::toggleWatchlistEpisode,
                                 onOpenPerson = { vm.openPersonDetail(it.personId, it) },
@@ -869,6 +915,11 @@ private fun RuSmotrimAdaptiveRoot(
                                         vm.selectCinemaTab(cTab)
                                         tvSection = TvLampaSection.CINEMA
                                     },
+                                    openPhonotekaTab = { pTab ->
+                                        previousTvSectionForSearch = null
+                                        vm.selectPhonotekaTab(pTab)
+                                        tvSection = TvLampaSection.PHONOTEKA
+                                    },
                                     searchBackLabel = previousTvSectionForSearch?.titleRu,
                                     onNavigateBackFromSearch = if (previousTvSectionForSearch != null) {
                                         {
@@ -924,6 +975,20 @@ private fun RuSmotrimAdaptiveRoot(
                                         label = { Text("Избранное", fontSize = 11.sp) },
                                     )
                                     NavigationRailItem(
+                                        selected = mobileOverlaySection == "DOWNLOADS",
+                                        onClick = { mobileOverlaySection = "DOWNLOADS" },
+                                        icon = {
+                                            if (activeDownloadsCount > 0) {
+                                                BadgedBox(badge = { Badge { Text("$activeDownloadsCount") } }) {
+                                                    Icon(Icons.Filled.Download, contentDescription = "Загрузки")
+                                                }
+                                            } else {
+                                                Icon(Icons.Filled.Download, contentDescription = "Загрузки")
+                                            }
+                                        },
+                                        label = { Text("Загрузки", fontSize = 11.sp) },
+                                    )
+                                    NavigationRailItem(
                                         selected = mobileOverlaySection == "SETTINGS",
                                         onClick = { mobileOverlaySection = "SETTINGS" },
                                         icon = { Icon(Icons.Filled.Settings, contentDescription = "Настройки") },
@@ -933,12 +998,13 @@ private fun RuSmotrimAdaptiveRoot(
                             }
 
                             Column(modifier = Modifier.weight(1f)) {
-                                // Compact 1-line Mobile/Tablet Top Bar with 1-tap History & Favorites buttons
+                                // Compact 1-line Mobile/Tablet Top Bar with 1-tap Search, History, Favorites, Downloads & Settings buttons
                                 val topBarTitle = if (isTabletWide) {
                                     when (mobileOverlaySection) {
                                         "SEARCH" -> "RuSmotrim • Поиск"
                                         "HISTORY" -> "RuSmotrim • История"
                                         "FAVORITES" -> "RuSmotrim • Избранное"
+                                        "DOWNLOADS" -> "RuSmotrim • Загрузки"
                                         "SETTINGS" -> "RuSmotrim • Настройки"
                                         else -> "RuSmotrim • ${mobileTab.titleRu}"
                                     }
@@ -947,6 +1013,7 @@ private fun RuSmotrimAdaptiveRoot(
                                         "SEARCH" -> "Поиск"
                                         "HISTORY" -> "История"
                                         "FAVORITES" -> "Избранное"
+                                        "DOWNLOADS" -> "Загрузки"
                                         "SETTINGS" -> "Настройки"
                                         else -> mobileTab.titleRu
                                     }
@@ -987,44 +1054,76 @@ private fun RuSmotrimAdaptiveRoot(
                                                         searchFocusTrigger++
                                                     }
                                                 },
+                                                modifier = Modifier.size(36.dp),
                                             ) {
                                                 Icon(
                                                     Icons.Filled.Search,
                                                     contentDescription = "Глобальный поиск",
                                                     tint = if (mobileOverlaySection == "SEARCH") SmotrimCyan else Color(0xFFB3C0D6),
+                                                    modifier = Modifier.size(21.dp),
                                                 )
                                             }
                                             IconButton(
                                                 onClick = {
                                                     mobileOverlaySection = if (mobileOverlaySection == "HISTORY") null else "HISTORY"
                                                 },
+                                                modifier = Modifier.size(36.dp),
                                             ) {
                                                 Icon(
                                                     Icons.Filled.History,
                                                     contentDescription = "История просмотра",
                                                     tint = if (mobileOverlaySection == "HISTORY") SmotrimCyan else Color(0xFFB3C0D6),
+                                                    modifier = Modifier.size(21.dp),
                                                 )
                                             }
                                             IconButton(
                                                 onClick = {
                                                     mobileOverlaySection = if (mobileOverlaySection == "FAVORITES") null else "FAVORITES"
                                                 },
+                                                modifier = Modifier.size(36.dp),
                                             ) {
                                                 Icon(
                                                     Icons.Filled.Star,
                                                     contentDescription = "Избранное и Позже",
                                                     tint = if (mobileOverlaySection == "FAVORITES") SmotrimCyan else Color(0xFFB3C0D6),
+                                                    modifier = Modifier.size(21.dp),
                                                 )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    mobileOverlaySection = if (mobileOverlaySection == "DOWNLOADS") null else "DOWNLOADS"
+                                                },
+                                                modifier = Modifier.size(36.dp),
+                                            ) {
+                                                if (activeDownloadsCount > 0) {
+                                                    BadgedBox(badge = { Badge { Text("$activeDownloadsCount") } }) {
+                                                        Icon(
+                                                            Icons.Filled.Download,
+                                                            contentDescription = "Загрузки на носителе",
+                                                            tint = if (mobileOverlaySection == "DOWNLOADS") SmotrimCyan else Color(0xFFB3C0D6),
+                                                            modifier = Modifier.size(21.dp),
+                                                        )
+                                                    }
+                                                } else {
+                                                    Icon(
+                                                        Icons.Filled.Download,
+                                                        contentDescription = "Загрузки на носителе",
+                                                        tint = if (mobileOverlaySection == "DOWNLOADS") SmotrimCyan else Color(0xFFB3C0D6),
+                                                        modifier = Modifier.size(21.dp),
+                                                    )
+                                                }
                                             }
                                             IconButton(
                                                 onClick = {
                                                     mobileOverlaySection = if (mobileOverlaySection == "SETTINGS") null else "SETTINGS"
                                                 },
+                                                modifier = Modifier.size(36.dp),
                                             ) {
                                                 Icon(
                                                     Icons.Filled.Settings,
                                                     contentDescription = "Настройки",
                                                     tint = if (mobileOverlaySection == "SETTINGS") SmotrimCyan else Color(0xFFB3C0D6),
+                                                    modifier = Modifier.size(21.dp),
                                                 )
                                             }
                                         }
@@ -1051,6 +1150,11 @@ private fun RuSmotrimAdaptiveRoot(
                                             mobileOverlaySection = null
                                             vm.selectCinemaTab(cTab)
                                             mobileTab = MobileTab.CINEMA
+                                        },
+                                        openPhonotekaTab = { pTab ->
+                                            mobileOverlaySection = null
+                                            vm.selectPhonotekaTab(pTab)
+                                            mobileTab = MobileTab.PHONOTEKA
                                         },
                                         searchBackLabel = mobileTab.titleRu,
                                         onNavigateBackFromSearch = { mobileOverlaySection = null },

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LiveTv
@@ -79,6 +80,7 @@ enum class TvLampaSection(
     LIVE_TV("Эфир и Архив", Icons.Outlined.LiveTv),
     RADIO("Радио ВГТРК", Icons.Outlined.Radio),
     CINEMA("Кинозал", Icons.Outlined.Movie),
+    PHONOTEKA("Фонотека", Icons.Outlined.Headphones),
     CATALOG("Телепроекты", Icons.Outlined.VideoLibrary),
     HISTORY("История", Icons.Outlined.History),
     FAVORITES("Избранное", Icons.Outlined.StarOutline),

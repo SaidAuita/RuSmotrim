@@ -124,7 +124,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "RuSmotrim"
-            packageVersion = "1.11.0"
+            packageVersion = "1.12.0"
             description = "RuSmotrim — Global Search, Live TV, 12-Day Archive, Movies, Series, Radio & Offline Downloader for Smotrim"
             vendor = "RuSmotrim"
             copyright = "Copyright (c) 2026 RuSmotrim"

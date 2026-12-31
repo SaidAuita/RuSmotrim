@@ -1,5 +1,6 @@
 package com.rusmotrim.app.desktop
 
+import com.rusmotrim.app.data.model.PlaybackSession
 import com.sun.jna.Native
 import com.sun.jna.platform.win32.WinDef
 import com.sun.jna.win32.StdCallLibrary
@@ -191,6 +192,58 @@ object DesktopVideoPlayerLauncher {
             startPositionMs = 0L,
             preferredPlayerId = preferredPlayerId,
         )
+
+    fun launchSessionManaged(
+        session: PlaybackSession,
+        preferredPlayerId: String = "",
+    ): Result<LaunchedPlayerHandle> {
+        val first = session.items.getOrNull(session.initialIndex)
+            ?: return Result.failure(IllegalArgumentException("Пустой плейлист"))
+        if (session.items.size > 1 && first.isAudio && !first.isLive) {
+            val playlistFile = runCatching {
+                val dir = File(System.getProperty("java.io.tmpdir"), "rusmotrim_playlists").apply { mkdirs() }
+                val m3u = File(dir, "phonoteka_${System.currentTimeMillis()}.m3u8")
+                val slice = session.items.drop(session.initialIndex)
+                val text = buildString {
+                    appendLine("#EXTM3U")
+                    slice.forEach { itItem ->
+                        val dur = if (itItem.durationSec > 0) itItem.durationSec else -1
+                        val cleanTitle = itItem.title.replace("\r", " ").replace("\n", " ")
+                        appendLine("#EXTINF:$dur,$cleanTitle")
+                        val target = if (itItem.isLocalFile) {
+                            itItem.directMp4OrMp3Url.ifBlank { itItem.streamUrl }
+                        } else {
+                            itItem.directMp4OrMp3Url.ifBlank { itItem.streamUrl }
+                        }
+                        appendLine(target)
+                    }
+                }
+                m3u.writeText(text, Charsets.UTF_8)
+                m3u
+            }.getOrNull()
+
+            if (playlistFile != null && playlistFile.isFile) {
+                return launchManaged(
+                    streamUrlOrPath = playlistFile.absolutePath,
+                    title = first.title,
+                    startPositionMs = first.startPositionMs,
+                    preferredPlayerId = preferredPlayerId,
+                )
+            }
+        }
+
+        val urlOrPath = if (first.isLocalFile || !first.isLive) {
+            first.directMp4OrMp3Url.ifBlank { first.streamUrl }
+        } else {
+            first.streamUrl
+        }
+        return launchManaged(
+            streamUrlOrPath = urlOrPath,
+            title = first.title,
+            startPositionMs = if (first.isLive) 0L else first.startPositionMs,
+            preferredPlayerId = preferredPlayerId,
+        )
+    }
 
     fun launchManaged(
         streamUrlOrPath: String,

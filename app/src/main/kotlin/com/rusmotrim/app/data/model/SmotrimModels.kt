@@ -57,10 +57,10 @@ enum class RemoteColorKey(
     val defaultActionHintRu: String,
     val defaultKeysHintRu: String,
 ) {
-    RED("Красная (A)", "В Кинозале: смена вида (Постеры/Список) • Вне: боковое меню ТВ", "PROG_RED / F9 / код 398"),
-    GREEN("Зелёная (B)", "В Кинозале: панель фильтров • Вне: переход в Кинозал", "PROG_GREEN / F10 / код 399"),
-    YELLOW("Жёлтая (C)", "В Кинозале: сортировка • Вне: переход в Загрузки на носителе", "PROG_YELLOW / F11 / код 400"),
-    BLUE("Синяя (D)", "Быстрый поиск (в Кинозале — по кино и актёрам, иначе глобальный)", "PROG_BLUE / F12 / код 401"),
+    RED("Красная (A)", "В Кинозале/Фонотеке: смена вида (Постеры/Список) • Вне: боковое меню ТВ", "PROG_RED / F9 / код 398"),
+    GREEN("Зелёная (B)", "В Кинозале/Фонотеке: панель фильтров • Вне: переход в Кинозал", "PROG_GREEN / F10 / код 399"),
+    YELLOW("Жёлтая (C)", "В Кинозале/Фонотеке: сортировка • Вне: переход в Загрузки", "PROG_YELLOW / F11 / код 400"),
+    BLUE("Синяя (D)", "Быстрый поиск (в Кинозале/Фонотеке — внутри раздела, иначе глобальный)", "PROG_BLUE / F12 / код 401"),
 }
 
 @Serializable
@@ -164,9 +164,10 @@ enum class SmotrimBrandCategory(
     SPECTACLES(7, "Театр, опера и балет", "Спектакли"),
     CONCERTS(8, "Концерты и события", "Концерты"),
     CARTOONS(2, "Мультфильмы", "Мультфильмы"),
-    RADIO_PROGRAMS(5, "Радиопередачи", "Радиопрограммы", isAudioCategory = true),
+    AUDIOBOOKS(9, "Аудиокниги", "Аудиокниги", isAudioCategory = true),
+    AUDIO_SPECTACLES(11, "Аудиоспектакли и постановки", "Радиоспектакли", isAudioCategory = true),
     PODCASTS(10, "Подкасты", "Подкасты", isAudioCategory = true),
-    AUDIOBOOKS(9, "Аудиокниги и радиоспектакли", "Аудиокниги", isAudioCategory = true),
+    RADIO_PROGRAMS(5, "Радиопередачи", "Радиопрограммы", isAudioCategory = true),
 }
 
 @Serializable
@@ -329,10 +330,46 @@ data class SmotrimBrandCard(
         get() = posterUrl?.takeIf { it.isNotBlank() } ?: imageUrl?.takeIf { it.isNotBlank() }
 
     val isAudioProject: Boolean
-        get() = typeId in setOf(5, 9, 10) ||
-            typeCode in setOf("radiobroadcast", "audiobook", "podcast") ||
+        get() = typeId in setOf(5, 9, 10, 11) ||
+            typeCode in setOf("radiobroadcast", "audiobook", "podcast", "audiospectacle") ||
             floorHint.contains("Аудио", ignoreCase = true) ||
             floorHint.contains("Подкаст", ignoreCase = true)
+
+    val isAudioBookOrPlay: Boolean
+        get() = typeId in setOf(9, 11) ||
+            typeCode in setOf("audiobook", "audiospectacle") ||
+            title.contains("Читает ", ignoreCase = true) ||
+            title.contains("Радиоспектакл", ignoreCase = true) ||
+            (isAudioProject && genres.any {
+                it.contains("литератур", ignoreCase = true) ||
+                    it.contains("классик", ignoreCase = true) ||
+                    it.contains("спектакл", ignoreCase = true) ||
+                    it.contains("пьес", ignoreCase = true) ||
+                    it.contains("роман", ignoreCase = true) ||
+                    it.contains("сказк", ignoreCase = true)
+            })
+
+    val isAudioSpectacle: Boolean
+        get() = typeId == 11 ||
+            typeCode.equals("audiospectacle", ignoreCase = true) ||
+            typeName.contains("Аудиоспектакл", ignoreCase = true) ||
+            title.contains("радиоспектакл", ignoreCase = true) ||
+            title.contains("моноспектакл", ignoreCase = true) ||
+            (isAudioProject && genres.any {
+                it.equals("Спектакли", ignoreCase = true) ||
+                    it.equals("Пьесы", ignoreCase = true) ||
+                    it.equals("Моноспектакли", ignoreCase = true)
+            })
+
+    val narratorLabel: String
+        get() {
+            val m = Regex(
+                """(?:Читает|Читают|Исполняет|Моноспектакль)\s+([А-ЯЁA-Z][А-ЯЁа-яёA-Za-z\.\-\s]{2,42})""",
+            ).find(title) ?: Regex(
+                """(?:Читает|Читают|Исполняет)\s+([А-ЯЁA-Z][А-ЯЁа-яёA-Za-z\.\-\s]{2,42})""",
+            ).find(description)
+            return m?.groupValues?.getOrNull(1)?.trim()?.trimEnd('.', ',', ';').orEmpty()
+        }
 
     val isSpectacle: Boolean
         get() = typeId == 7 ||
@@ -525,8 +562,114 @@ enum class PersonFilmographyTab(val titleRu: String) {
     ALL("Все"),
     MOVIES_AND_SERIES("Фильмы и сериалы"),
     SPECTACLES("Спектакли"),
+    PHONOTEKA("Фонотека (аудио)"),
     DOCS_AND_PROGRAMS("Документальное и передачи"),
 }
+
+enum class EpisodeSortOrder(val labelRu: String, val shortRu: String) {
+    NEWEST_FIRST("Сначала свежие выпуски", "Новые ↓"),
+    CHRONOLOGICAL_ASC("По порядку с 1-й главы / части", "С 1-й главы ↑"),
+}
+
+@Serializable
+enum class PhonotekaFormatTab(
+    val titleRu: String,
+    val subtitleRu: String,
+    val baseCatalogUrl: String?,
+) {
+    COLLECTIONS("Подборки", "Золотой радиофонд СССР, радиоспектакли, великие чтецы и классика", null),
+    AUDIOBOOKS("Аудиокниги", "Классическая и современная проза, романы, повести, поэзия и сказки", "/audiobooks"),
+    RADIO_PLAYS("Радиоспектакли", "Аудиоспектакли, пьесы, моноспектакли и постановки радиотеатра", null),
+    LITERATURE("Литература", "Литературные чтения, сериалы и рассказы Радио Культура и Радио России", "/podcast?filter&genre=literature"),
+    PODCASTS("Подкасты", "Авторские аудиоциклы: история, культура, наука, музыка и искусство", "/podcast"),
+    RADIO_CYCLES("Радиоциклы", "Архивные и авторские передачи Радио Культура, Радио России и Маяка", null),
+}
+
+@Serializable
+enum class PhonotekaEraPreset(
+    val labelRu: String,
+    val minYear: Int?,
+    val maxYear: Int?,
+    val preferUssrSlug: Boolean = false,
+) {
+    ALL("Все годы", null, null),
+    GOSTELERADIO_USSR("Гостелерадиофонд СССР (до 1991)", 1910, 1991, preferUssrSlug = true),
+    USSR_40_60("1940–60-е", 1930, 1969, preferUssrSlug = true),
+    USSR_70_80("1970–80-е", 1970, 1991, preferUssrSlug = true),
+    ERA_1992_2019("1992–2019", 1992, 2019),
+    ERA_2020_NOW("2020–2026", 2020, 2030),
+    ;
+
+    fun matchesYear(yearFrom: Int, yearTo: Int = 0): Boolean {
+        if (minYear == null && maxYear == null) return true
+        val y = if (yearFrom > 0) yearFrom else yearTo
+        if (y <= 0) return false
+        if (minYear != null && y < minYear) return false
+        if (maxYear != null && y > maxYear) return false
+        return true
+    }
+}
+
+@Serializable
+enum class PhonotekaChaptersFilter(val labelRu: String) {
+    ALL("Любой объём"),
+    SINGLE("Одночастные постановки (1 ч.)"),
+    CHAPTERS_2_10("По главам (2–10 ч.)"),
+    LARGE_11_PLUS("Большие книги и циклы (11+ ч.)"),
+    ;
+
+    fun matches(episodesCount: Int): Boolean = when (this) {
+        ALL -> true
+        SINGLE -> episodesCount <= 1
+        CHAPTERS_2_10 -> episodesCount in 2..10
+        LARGE_11_PLUS -> episodesCount >= 11
+    }
+}
+
+@Serializable
+enum class PhonotekaStationFilter(
+    val labelRu: String,
+    val keyword: String,
+    val isUssrFund: Boolean = false,
+) {
+    ALL("Все источники", ""),
+    GOSTELERADIO("Гостелерадиофонд (СССР)", "СССР", isUssrFund = true),
+    RADIO_KULTURA("Радио Культура", "Радио Культура"),
+    RADIO_ROSSII("Радио России", "Радио России"),
+    RADIO_MAYAK("Радио Маяк", "Маяк"),
+    VESTI_FM("Вести FM", "Вести FM"),
+    ;
+
+    fun matches(brand: SmotrimBrandCard): Boolean = when {
+        this == ALL -> true
+        isUssrFund -> brand.compactCountriesLabel.contains("СССР", ignoreCase = true) ||
+            (brand.yearFrom in 1920..1991)
+        else -> brand.channels.any { it.title.contains(keyword, ignoreCase = true) }
+    }
+}
+
+@Serializable
+enum class PhonotekaSortMode(
+    val labelRu: String,
+    val shortRu: String,
+) {
+    POPULAR("По популярности на «Смотрим»", "Популярные"),
+    YEAR_ASC("Сначала золотой фонд и старые записи (год ↑)", "Сначала классика"),
+    YEAR_DESC("Сначала свежие записи (год ↓)", "Сначала новые"),
+    CHAPTERS_DESC("По количеству глав / выпусков ↓", "По главам ↓"),
+    TITLE_ASC("По алфавиту (А–Я)", "А–Я"),
+}
+
+@Serializable
+data class PhonotekaCuratedShelf(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val targetTab: PhonotekaFormatTab = PhonotekaFormatTab.AUDIOBOOKS,
+    val targetFilterUrl: String? = null,
+    val targetEra: PhonotekaEraPreset = PhonotekaEraPreset.ALL,
+    val brands: List<SmotrimBrandCard> = emptyList(),
+)
 
 @Serializable
 data class SmotrimSeasonInfo(
